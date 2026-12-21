@@ -21,7 +21,10 @@ import type { Batch, Course, CourseModule, Institution, Program, Trainer } from 
  * | Institution GPP-MH-031                             | Archived | Closed FDP-2024-001                       | Creating code gpp-mh-031 offers reactivation    |
  * | Institution KITK-MH-009                            | Active   | Closed batch, certificate PDFs generating | Archive blocked                                 |
  * | Course "Skills4Future Foundation Course"           | Published| Used by batches                           | Course delete blocked; module 2 has progress    |
- * | Course "AI Ethics Primer"                          | Draft    | —                                         | 0 modules, so Publish is disabled               |
+ * | Course "AI Ethics Primer"                          | Draft    | Used by FDP-2024-001                      | 0 modules, so Publish is disabled               |
+ * | Course "Workplace Communication Basics"            | Published| None                                      | Course delete allowed                           |
+ * | Course "Digital Safety Essentials"                 | Draft    | None                                      | Any reorder fails (module 3 was removed on the  |
+ * |                                                    |          |                                           | server), so the order rolls back                |
  * Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive).
  * Batch S4F-2026-002 has 0 students, so it can be deleted; the others have students.
  * Batch FDP-2024-001 uses an archived program and institution, an unpublished course and an inactive
@@ -62,7 +65,21 @@ const courses: MockCourse[] = [
     { id: 13, title: "Capstone project guide", sequence_order: 3, material_type: "PDF", material_url: "/files/capstone-guide.pdf", file_name: "capstone-guide.pdf", file_size: 812_000 },
   ] },
   { id: 2, title: "AI Ethics Primer", description: "A short introduction to fairness, privacy and responsible AI.", is_published: false, modules: [] },
+  { id: 3, title: "Workplace Communication Basics", description: "Email, meetings and presentations for first jobs.", is_published: true, modules: [
+    { id: 31, title: "Writing clear emails", sequence_order: 1, material_type: "VIDEO_LINK", material_url: "https://www.youtube.com/watch?v=wcb-email" },
+  ] },
+  { id: 4, title: "Digital Safety Essentials", description: "Passwords, phishing and safe browsing.", is_published: false, modules: [
+    { id: 41, title: "Strong passwords", sequence_order: 1, material_type: "VIDEO_LINK", material_url: "https://www.youtube.com/watch?v=dse-passwords" },
+    { id: 42, title: "Spotting phishing", sequence_order: 2, material_type: "PDF", material_url: "/files/phishing.pdf", file_name: "phishing.pdf", file_size: 640_000 },
+    { id: 43, title: "Safe browsing checklist", sequence_order: 3, material_type: "PDF", material_url: "/files/safe-browsing.pdf", file_name: "safe-browsing.pdf", file_size: 310_000 },
+  ] },
 ];
+
+/**
+ * Modules still listed on the page but already removed on the server (as if another admin deleted them),
+ * so any reorder that includes them is refused. Lets you see the order roll back after a failed save.
+ */
+const removedModuleIds = new Set([43]);
 /** Programs whose delete is refused for records other than batches (assumed code ENTITY_HAS_LINKED_RECORDS). */
 const linkedRecords = new Map<number, string>([[5, "This program has 2 linked announcements and 1 pending admin request. Remove or resolve them first, then delete the program."]]);
 
@@ -265,6 +282,9 @@ export const adminHandlers = [
     const c = byId(courses, params.id);
     if (!c) return notFound("course");
     const { module_ids } = (await request.json()) as { module_ids: unknown[] };
+    if ((module_ids ?? []).some((id) => removedModuleIds.has(Number(id)))) {
+      return fail(400, "VALIDATION_ERROR", "One of these modules no longer exists. Refresh the page and try again.");
+    }
     const ordered = (module_ids ?? []).map((id) => byId(c.modules, id));
     if (ordered.length !== c.modules.length || ordered.some((m) => !m)) return fail(400, "VALIDATION_ERROR", "The new order must list every module once.");
     c.modules = ordered as CourseModule[];
@@ -281,7 +301,7 @@ export const adminHandlers = [
       if (!m.file) return fail(400, "VALIDATION_ERROR", "Attach a PDF file.");
       mod = { id: newId(), title: m.title, sequence_order: c.modules.length + 1, material_type: "PDF", material_url: `/files/${m.file.name}`, file_name: m.file.name, file_size: m.file.size };
     } else if (m.material_type === "VIDEO_LINK") {
-      if (!m.material_url.startsWith("https://")) return fail(400, "VALIDATION_ERROR", "Video links must start with https://");
+      if (!/^https?:\/\/[^/\s]+\.[^\s]+$/.test(m.material_url)) return fail(400, "VALIDATION_ERROR", "Video links must be a full http:// or https:// link.");
       mod = { id: newId(), title: m.title, sequence_order: c.modules.length + 1, material_type: "VIDEO_LINK", material_url: m.material_url };
     } else return fail(400, "VALIDATION_ERROR", "Material type must be PDF or VIDEO_LINK.");
     c.modules.push(mod);
@@ -298,7 +318,7 @@ export const adminHandlers = [
       Object.assign(mod, { title: m.title, material_type: "PDF" },
         m.file ? { material_url: `/files/${m.file.name}`, file_name: m.file.name, file_size: m.file.size } : {});
     } else {
-      if (!m.material_url.startsWith("https://")) return fail(400, "VALIDATION_ERROR", "Video links must start with https://");
+      if (!/^https?:\/\/[^/\s]+\.[^\s]+$/.test(m.material_url)) return fail(400, "VALIDATION_ERROR", "Video links must be a full http:// or https:// link.");
       Object.assign(mod, { title: m.title, material_type: "VIDEO_LINK", material_url: m.material_url, file_name: undefined, file_size: undefined });
     }
     return ok(mod);

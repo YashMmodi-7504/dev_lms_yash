@@ -26,8 +26,11 @@ const schema = z
   .superRefine((v, ctx) => {
     if (v.material_type !== "VIDEO_LINK") return;
     let ok = false;
-    try { ok = new URL(v.material_url).protocol === "https:"; } catch { ok = false; }
-    if (!ok) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["material_url"], message: "Enter a full link starting with https://" });
+    try {
+      const url = new URL(v.material_url);
+      ok = (url.protocol === "https:" || url.protocol === "http:") && url.hostname.includes(".");
+    } catch { ok = false; }
+    if (!ok) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["material_url"], message: "Enter a full link starting with http:// or https://" });
   });
 type FormValues = z.infer<typeof schema>;
 

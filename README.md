@@ -2,6 +2,12 @@
 
 The web frontend of the Edunet Unified LMS, a learning management system for Edunet Foundation's skills programs. It serves three roles: **Super Admin** (runs programs, institutions, courses and batches), **Trainer** (teaches batches) and **Student** (learns and takes tests). This repository is the frontend only. The backend API is a separate project. Until it is ready, the app runs against an in-browser fake API (mock mode).
 
+> **For the backend developer**
+> - Start with **[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md)**: every endpoint, request body, response shape and error code the frontend expects, plus open questions.
+> - Run the app with `VITE_USE_MOCKS=true` (the default in `.env.example`) to see every expected behaviour; see [Mock mode and demo data](#mock-mode-and-demo-data).
+> - The mock handlers in `src/mocks/` (`handlers.ts` for auth, `adminHandlers.ts` for Super Admin) are a working reference for each endpoint's rules.
+> - To point the app at the real backend, set `VITE_USE_MOCKS=false` and `VITE_API_BASE_URL` (e.g. `http://localhost:4000`) in `.env`, then restart `npm run dev`.
+
 ## Tech stack
 
 | Area | Library | Version (`package.json`) |
@@ -93,7 +99,9 @@ Defined in `src/mocks/adminHandlers.ts`.
 | Institution **GPP-MH-031** (archived) | Add a new institution with code `GPP-MH-031` (any letter case) | Offers to reactivate the archived institution instead |
 | Institution **KITK-MH-009** | Archive | Blocked: certificate PDFs are still being generated |
 | Course **Skills4Future Foundation Course** | Delete the course; delete module "Green skills basics" | Course delete blocked (batches use it); that module can't be deleted (students have started it) |
-| Course **AI Ethics Primer** | Publish | Disabled: it has no modules |
+| Course **AI Ethics Primer** (draft, 0 modules) | Publish; delete | Publish is disabled with a hint; delete refused (batch FDP-2024-001 uses it) |
+| Course **Workplace Communication Basics** (published) | Delete | Allowed (no batch uses it) |
+| Course **Digital Safety Essentials** (draft) | Reorder modules (drag or arrows) | The save fails because "Safe browsing checklist" was already removed on the server; the list rolls back to the saved order and an error toast explains why |
 | Batch **S4F-2026-002** | Delete | Allowed (0 students) |
 | Batches **S4F-2026-001**, **AICTE-2025-004**, **S4F-2025-007**, **FDP-2024-001** | Delete | Refused: they have students and records |
 | Batch **FDP-2024-001** | Edit | Its current picks show as "(archived)" program and institution, "(unpublished)" course and "(inactive)" trainer, and it still saves |
@@ -199,42 +207,29 @@ src/
 
 ## Backend contract: assumptions to confirm
 
-The tickets don't name everything below, so the frontend assumes it. **Assumed** means it isn't named in any ticket.
+This is a summary. **The full contract is in [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md)**: every endpoint with request and response shapes, error codes with HTTP status, data models, validation rules, business rules, examples and the full list of open questions.
 
-**Envelopes and auth**
-1. Success envelope `{ success: true, data }` and error envelope `{ success: false, error_code, message, details }`.
-2. `POST /api/auth/login` takes `{ role, email, password }` and returns `{ token, user: { id, full_name, email, role, is_first_login } }`. The `role` field is needed for ELAM-100.
-   - Is `role` always required?
-   - Should a wrong role count towards the 5-attempt lockout? The mock doesn't count it.
-3. `POST /api/auth/change-password` takes `{ current_password, new_password }` and returns `{ user }`. The form still asks for the current password until ELAM-94 settles the contract.
-4. `POST /api/auth/forgot-password` takes `{ email }`. `POST /api/auth/reset-password` takes `{ token, new_password }`.
-5. **Password policy (assumed):** at least 8 characters, with uppercase, lowercase and a number (`src/lib/passwordPolicy.ts`). The backend must use the same rule.
-6. Session restore: the user is cached in `localStorage`. A `GET /api/auth/me` would let the app refresh it.
+**Envelopes:** success `{ success: true, data }`; error `{ success: false, error_code, message, details }`. Screens switch on `error_code` and show `message` to the user.
 
-**Endpoints (Super Admin only)**
+**Assumed by the frontend (not named in any ticket):**
 
-| Area | Endpoints | Assumed parts |
-|---|---|---|
-| Programs | `GET/POST /api/programs`, `PUT/DELETE /api/programs/:id`, `PATCH /api/programs/:id/archive`, `PATCH /api/programs/:id/reactivate` | **List endpoint** |
-| Institutions | Same shape under `/api/institutions` | **List endpoint** |
-| Courses | `GET/POST /api/courses`, `GET /api/courses/:id`, `PATCH /api/courses/:id/publish` | **List**, **`PUT /api/courses/:id`**, **`DELETE /api/courses/:id`** |
-| Modules | `POST /api/courses/:id/modules` (multipart: `title`, `material_type`, `file` or `material_url`) | **`PUT` and `DELETE /api/courses/:id/modules/:moduleId`**, **reorder `PATCH /api/courses/:id/modules/order` with `{ module_ids }`** |
-| Batches | `GET/POST /api/batches`, `GET/PUT/DELETE /api/batches/:id` | **List endpoint** |
-| Trainers | — | **`GET /api/users?role=TRAINER`** returning `{ id, full_name, email, is_active }` |
+| Area | Assumed |
+|---|---|
+| Auth | `role` in the login body and 403 `AUTH_ROLE_MISMATCH`; change-password body `{ current_password, new_password }` (pending ELAM-94); reset codes `RESET_TOKEN_INVALID` / `RESET_TOKEN_EXPIRED` |
+| List endpoints | `GET /api/programs`, `/institutions`, `/courses`, `/batches` (full lists; filtering happens in the browser) |
+| Courses | `PUT` and `DELETE /api/courses/:id` |
+| Modules | `PUT` and `DELETE /api/courses/:id/modules/:moduleId`; reorder `PATCH /api/courses/:id/modules/order` with `{ module_ids }`, which returns 400 and is rolled back in the UI if a listed module no longer exists |
+| Trainers | `GET /api/users?role=TRAINER` returning `{ id, full_name, email, is_active }`, inactive trainers included |
+| Limits and fields | PDF up to **25 MB**; video links must be a full `http://` or `https://` link; `trainer_messaging_enabled` on programs (new programs send `true`); certificate template ids `cert-standard`, `cert-merit`, `cert-cobranded` are placeholders |
+| Password policy | at least 8 characters, with uppercase, lowercase and a number (`src/lib/passwordPolicy.ts`) |
+| Error-code names | every code marked "assumed" in `src/api/errorCodes.ts`, plus `COURSE_HAS_NO_MODULES` (publish with 0 modules) and `DUPLICATE_INSTITUTION_CODE`, which the mock returns |
 
-**Fields and limits**
-- **PDF upload limit: 25 MB** (assumed, `src/pages/admin/courses/ModuleForm.tsx`). Video links must start with `https://`.
-- **`trainer_messaging_enabled`** on programs (assumed field). New programs send `true` by default.
-- **Certificate template IDs** `cert-standard`, `cert-merit` and `cert-cobranded` are placeholders (`src/lib/catalog.ts`).
-- Lifecycle `details`: the UI reads `details.count` and `details.batches`, given as strings or as `{ code | batch_code, status }` objects.
-
-**Error codes** (`src/api/errorCodes.ts`). Names marked "assumed" there need confirming:
-- Auth: `AUTH_INVALID_CREDENTIALS`, `AUTH_ACCOUNT_INACTIVE`, `AUTH_ROLE_MISMATCH` (403), `RESET_TOKEN_INVALID` and `RESET_TOKEN_EXPIRED` (are they separate?). From the blueprint: `AUTH_ACCOUNT_LOCKED` (423) and `FORCE_PASSWORD_CHANGE` (403).
-- Lifecycle: `CERTIFICATE_GENERATION_IN_PROGRESS`, `INSTITUTION_CODE_ARCHIVED` (with `details.institution_id`), `ENTITY_ARCHIVED`, `ENTITY_HAS_LINKED_RECORDS` (linked announcements or pending admin requests; does it also apply to institutions?). From the tickets: `ENTITY_HAS_ACTIVE_BATCHES`, `ENTITY_HAS_CLOSED_BATCHES_ARCHIVE_ONLY`, `ENTITY_ARCHIVED_FOR_NEW_BATCH`.
-- Courses and batches: `COURSE_IN_USE`, `MODULE_HAS_PROGRESS`, `BATCH_HAS_RECORDS`.
-- Spelling differences in the blueprint, both handled for now: `DUPLICATE_SESSION` vs `DUPLICATE_ATTENDANCE_DATE`, and `INSUFFICIENT_QUESTIONS` vs `INSUFFICIENT_BANK_QUESTIONS`.
-
-For any other error code, the screen shows the server's `message`.
+**Questions from the latest Courses and Batches work:**
+1. Allow plain `http://` video links, or only `https://`?
+2. What does reorder return when a listed module no longer exists?
+3. Is the publish-with-no-modules code `COURSE_HAS_NO_MODULES`?
+4. Can an edited batch keep a course that is now unpublished, or a trainer who is now inactive?
+5. Are duplicate course titles refused, and with what code?
 
 ## Not in scope right now
 
