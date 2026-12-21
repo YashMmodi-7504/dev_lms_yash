@@ -135,7 +135,7 @@ export function CourseBuilderPage() {
                         ? <FileText className="size-5 shrink-0 text-primary" aria-hidden="true" />
                         : <Video className="size-5 shrink-0 text-primary" aria-hidden="true" />}
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium">{m.title}</div>
+                        <div className="line-clamp-2 break-words text-sm font-medium" title={m.title}>{m.title}</div>
                         <div className="truncate text-xs text-muted-foreground">
                           {m.material_type === "PDF" ? `${m.file_name ?? "PDF"}${m.file_size ? ` · ${formatBytes(m.file_size)}` : ""}` : m.material_url}
                         </div>
