@@ -9,7 +9,9 @@ import type { AuthUser } from "@/types/auth";
  *   admin@edunet.org    / Admin@123    (Super Admin)
  *   trainer@edunet.org  / Temp@123     (Trainer, first login → forced password change)
  *   student@edunet.org  / Student@123  (Student)
- * Reset link for any account: /reset-password?token=demo
+ * Pick the matching "Sign in as" role, or login returns 403 AUTH_ROLE_MISMATCH (assumed code).
+ * Reset links: /reset-password?token=demo works (any account); token=expired → RESET_TOKEN_EXPIRED;
+ * any other token → RESET_TOKEN_INVALID (both codes assumed).
  */
 interface MockUser extends AuthUser { password: string; failed_attempts: number; is_locked: boolean; is_active: boolean; }
 
@@ -30,7 +32,7 @@ const userFromAuth = (req: Request) => {
 
 export const handlers = [
   http.post("*/api/auth/login", async ({ request }) => {
-    const { email, password } = (await request.json()) as { email: string; password: string };
+    const { role, email, password } = (await request.json()) as { role?: string; email: string; password: string };
     const user = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
     if (!user) return fail(401, "AUTH_INVALID_CREDENTIALS", "Incorrect email or password.");
     if (!user.is_active) return fail(403, "AUTH_ACCOUNT_INACTIVE", "This account has been deactivated.");
@@ -45,6 +47,7 @@ export const handlers = [
       return fail(401, "AUTH_INVALID_CREDENTIALS", `Incorrect email or password. ${left} attempt${left === 1 ? "" : "s"} left before your account is locked.`, { attempts_left: left });
     }
     user.failed_attempts = 0;
+    if (role && role !== user.role) return fail(403, "AUTH_ROLE_MISMATCH", "This account isn't registered as the selected role.");
     return ok({ token: `mock-token-${user.id}`, user: publicUser(user) });
   }),
 
@@ -62,7 +65,8 @@ export const handlers = [
 
   http.post("*/api/auth/reset-password", async ({ request }) => {
     const { token, new_password } = (await request.json()) as { token: string; new_password: string };
-    if (token !== "demo") return fail(400, "RESET_TOKEN_INVALID", "This reset link is invalid or has expired.");
+    if (token === "expired") return fail(400, "RESET_TOKEN_EXPIRED", "This reset link has expired.");
+    if (token !== "demo") return fail(400, "RESET_TOKEN_INVALID", "This reset link is invalid.");
     // Demo: resets every account so any locked one can be recovered.
     users.forEach((u) => { u.password = new_password; u.is_locked = false; u.failed_attempts = 0; });
     return ok(null);

@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 const schema = z.object({ email: z.string().trim().min(1, "Enter your email").email("Enter a valid email") });
 type FormValues = z.infer<typeof schema>;
 
-/** ELAM-38 · F1b — Forgot password: request a reset link. Same message whether or not the email exists. */
+/** ELAM-102 · F1b — Forgot password: request a reset link. Same message whether or not the email exists. */
 export function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);

@@ -9,10 +9,13 @@ async function enableMocks() {
   await worker.start({ onUnhandledRequest: "bypass" });
 }
 
-enableMocks().then(() => {
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  );
-});
+// If the mock worker can't start, log why and render anyway, so the page is never blank.
+enableMocks()
+  .catch((err: unknown) => console.error("Mock API failed to start; continuing without it.", err))
+  .finally(() => {
+    createRoot(document.getElementById("root")!).render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+  });

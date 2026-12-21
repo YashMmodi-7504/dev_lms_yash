@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AlertCircle, KeyRound } from "lucide-react";
+import { toast } from "sonner";
 import { authApi } from "@/api/auth";
 import { ApiError } from "@/api/client";
 import { useAuth } from "@/auth/useAuth";
@@ -13,7 +14,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 
 const schema = z
   .object({
@@ -26,7 +27,9 @@ const schema = z
 type FormValues = z.infer<typeof schema>;
 
 /**
- * ELAM-36 · F8 — Forced first-login password change.
+ * ELAM-101 · F8 — Forced first-login password change.
+ * The temporary/current password field is kept on purpose: it's safer (a stolen session alone can't
+ * change the password) and the backend contract is still open (ELAM-94).
  * Rendered as a modal over a blocked screen at /change-password.
  * RequirePasswordChanged (routes/guards.tsx) sends every other route here while
  * user.is_first_login is true, and the API client does the same on 403 FORCE_PASSWORD_CHANGE.
@@ -48,6 +51,7 @@ export function ForcePasswordChangeModal() {
     try {
       const res = await authApi.changePassword({ current_password, new_password });
       markPasswordChanged(res?.user);
+      toast.success("Password changed");
       navigate(user ? ROLE_HOME[user.role] : "/", { replace: true });
     } catch (e) {
       setServerError((e as ApiError).message);
@@ -72,13 +76,13 @@ export function ForcePasswordChangeModal() {
             )}
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
               <FormField id="current_password" label={forced ? "Temporary password" : "Current password"} error={errors.current_password?.message}>
-                <Input id="current_password" type="password" autoComplete="current-password" autoFocus aria-invalid={!!errors.current_password} {...register("current_password")} />
+                <PasswordInput id="current_password" autoComplete="current-password" autoFocus aria-invalid={!!errors.current_password} {...register("current_password")} />
               </FormField>
               <FormField id="new_password" label="New password" error={errors.new_password?.message} hint={PASSWORD_HINT}>
-                <Input id="new_password" type="password" autoComplete="new-password" aria-invalid={!!errors.new_password} {...register("new_password")} />
+                <PasswordInput id="new_password" autoComplete="new-password" aria-invalid={!!errors.new_password} {...register("new_password")} />
               </FormField>
               <FormField id="confirm_password" label="Confirm new password" error={errors.confirm_password?.message}>
-                <Input id="confirm_password" type="password" autoComplete="new-password" aria-invalid={!!errors.confirm_password} {...register("confirm_password")} />
+                <PasswordInput id="confirm_password" autoComplete="new-password" aria-invalid={!!errors.confirm_password} {...register("confirm_password")} />
               </FormField>
               <Button type="submit" className="w-full" disabled={isSubmitting}>
                 {isSubmitting ? "Saving…" : "Save and continue"}

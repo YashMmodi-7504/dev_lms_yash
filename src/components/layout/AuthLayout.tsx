@@ -2,11 +2,9 @@ import { Outlet, useLocation } from "react-router-dom";
 import { GraduationCap } from "lucide-react";
 import { BackButton } from "./BackButton";
 
-const EDUNET_WEBSITE = "https://edunetfoundation.org";
-
 /** Back control for the public screens, per the navigation standard. */
 function AuthBack({ pathname }: { pathname: string }) {
-  if (pathname === "/login") return <BackButton label="Edunet website" href={EDUNET_WEBSITE} />;
+  if (pathname === "/login") return <BackButton label="Home" to="/" />; // ELAM-104: login goes back to the public home page
   if (pathname === "/forgot-password" || pathname === "/reset-password") return <BackButton label="Back to sign in" to="/login" />;
   return <BackButton label="Back" fallback="/" />; // /verify/:certificateUid
 }
