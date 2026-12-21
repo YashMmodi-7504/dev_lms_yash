@@ -5,6 +5,7 @@ import { ROLE_HOME, ROLE_LABEL } from "@/auth/roles";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { BackButton } from "./BackButton";
+import { MobileNav } from "./MobileNav";
 import { NAV } from "./navConfig";
 
 export function AppShell() {
@@ -47,6 +48,7 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 items-center justify-between border-b bg-background px-6">
           <div className="flex items-center gap-3">
+            <MobileNav items={items} />
             <BackButton label="Back" fallback={home} disabled={backDisabled} />
             <span className="hidden text-sm text-muted-foreground sm:inline md:hidden">Edunet LMS</span>
           </div>
@@ -55,8 +57,8 @@ export function AppShell() {
               <div className="text-sm font-medium">{user.full_name}</div>
               <div className="text-xs text-muted-foreground">{ROLE_LABEL[user.role]}</div>
             </div>
-            <Button variant="outline" size="sm" onClick={logout}>
-              <LogOut /> Log out
+            <Button variant="outline" size="sm" onClick={logout} aria-label="Log out" className="shrink-0">
+              <LogOut aria-hidden="true" /> <span className="hidden sm:inline">Log out</span>
             </Button>
           </div>
         </header>

@@ -1,23 +1,20 @@
-import { useParams } from "react-router-dom";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-/** Stand-in for screens scheduled on later days. Replace one route at a time. */
+/**
+ * Stand-in for screens that aren't built yet. Users only see a friendly "coming soon" note;
+ * the planning props are kept as data attributes for developers (inspect the element).
+ */
 export function PlaceholderPage({ title, feature, component, day }: { title: string; feature: string; component: string; day: number }) {
-  const params = useParams();
-  const paramText = Object.entries(params).map(([k, v]) => `${k}=${v}`).join(", ");
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-feature={feature} data-component={component} data-day={day}>
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Not built yet</CardTitle>
-          <CardDescription>
-            {feature} · <code className="text-xs">&lt;{component} /&gt;</code> · planned for Day {day}
-            {paramText && <> · {paramText}</>}
-          </CardDescription>
+          <CardTitle className="text-base">Coming soon</CardTitle>
+          <CardDescription>This part of the LMS is still being built.</CardDescription>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
-          The route, role guard and layout are wired. Build the component and swap it into <code>src/routes/router.tsx</code>.
+          Check back later — it will appear here once it's ready.
         </CardContent>
       </Card>
     </div>

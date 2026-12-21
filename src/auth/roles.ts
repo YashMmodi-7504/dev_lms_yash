@@ -1,4 +1,4 @@
-import type { Role } from "@/types/auth";
+import type { AuthUser, Role } from "@/types/auth";
 
 export const ROLE_HOME: Record<Role, string> = {
   SUPER_ADMIN: "/admin",
@@ -11,3 +11,6 @@ export const ROLE_LABEL: Record<Role, string> = {
   TRAINER: "Trainer",
   STUDENT: "Student",
 };
+
+/** Where a logged-in user's "dashboard" is: the forced password change comes first. */
+export const dashboardPath = (user: AuthUser) => (user.is_first_login ? "/change-password" : ROLE_HOME[user.role]);

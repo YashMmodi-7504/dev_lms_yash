@@ -9,7 +9,8 @@ export interface AuthUser {
   is_first_login: boolean;
 }
 
-export interface LoginRequest { email: string; password: string; }
+/** ELAM-100: the role picked on the login form is sent too; the server checks it against the account. */
+export interface LoginRequest { role: Role; email: string; password: string; }
 export interface LoginResponse { token: string; user: AuthUser; }
 
 export interface ChangePasswordRequest { current_password: string; new_password: string; }

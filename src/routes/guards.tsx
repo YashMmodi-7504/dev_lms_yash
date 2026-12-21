@@ -1,6 +1,6 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/auth/useAuth";
-import { ROLE_HOME } from "@/auth/roles";
+import { dashboardPath } from "@/auth/roles";
 import type { Role } from "@/types/auth";
 
 /** Must be logged in. Remembers where the user was going. */
@@ -28,13 +28,6 @@ export function RequireRole({ roles }: { roles: Role[] }) {
 /** Login / forgot-password pages: send logged-in users to their dashboard. */
 export function GuestOnly() {
   const { user } = useAuth();
-  if (user) return <Navigate to={user.is_first_login ? "/change-password" : ROLE_HOME[user.role]} replace />;
+  if (user) return <Navigate to={dashboardPath(user)} replace />;
   return <Outlet />;
-}
-
-/** "/" → the right dashboard for whoever is logged in. */
-export function HomeRedirect() {
-  const { user } = useAuth();
-  if (!user) return <Navigate to="/login" replace />;
-  return <Navigate to={user.is_first_login ? "/change-password" : ROLE_HOME[user.role]} replace />;
 }

@@ -1,7 +1,7 @@
 import { createBrowserRouter } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { AuthLayout } from "@/components/layout/AuthLayout";
-import { GuestOnly, HomeRedirect, RequireAuth, RequirePasswordChanged, RequireRole } from "./guards";
+import { GuestOnly, RequireAuth, RequirePasswordChanged, RequireRole } from "./guards";
 import { LoginPage } from "@/pages/auth/LoginPage";
 import { ForcePasswordChangeModal } from "@/pages/auth/ForcePasswordChangeModal";
 import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
@@ -9,13 +9,20 @@ import { ResetPasswordPage } from "@/pages/auth/ResetPasswordPage";
 import { PlaceholderPage as P } from "@/pages/PlaceholderPage";
 import { ForbiddenPage } from "@/pages/ForbiddenPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { HomePage } from "@/pages/public/HomePage";
+import { ProgramsPage } from "@/pages/admin/programs/ProgramsPage";
+import { InstitutionManager } from "@/pages/admin/institutions/InstitutionManager";
+import { CourseListPage } from "@/pages/admin/courses/CourseListPage";
+import { CourseBuilderPage } from "@/pages/admin/courses/CourseBuilderPage";
+import { BatchListPage } from "@/pages/admin/batches/BatchListPage";
+import { BatchDetailPage } from "@/pages/admin/batches/BatchDetailPage";
 
 /**
- * Every route from the blueprint (§3). Placeholders show which feature,
- * component and day each one belongs to — replace them as you build.
+ * Every route from the blueprint (§3). Screens not built yet use PlaceholderPage;
+ * its feature/component/day props are kept for developers only (never shown to users).
  */
 export const router = createBrowserRouter([
-  { path: "/", element: <HomeRedirect /> },
+  { path: "/", element: <HomePage /> }, // ELAM-104 — public home page
 
   // Public, logged-out screens
   {
@@ -24,11 +31,11 @@ export const router = createBrowserRouter([
       {
         element: <GuestOnly />,
         children: [
-          { path: "/login", element: <LoginPage /> }, // ELAM-33
-          { path: "/forgot-password", element: <ForgotPasswordPage /> }, // ELAM-38
+          { path: "/login", element: <LoginPage /> }, // ELAM-100
+          { path: "/forgot-password", element: <ForgotPasswordPage /> }, // ELAM-102
         ],
       },
-      { path: "/reset-password", element: <ResetPasswordPage /> }, // ELAM-38
+      { path: "/reset-password", element: <ResetPasswordPage /> }, // ELAM-103
       // F21 — unauthenticated QR verification
       { path: "/verify/:certificateUid", element: <P title="Verify certificate" feature="F21" component="PublicVerifyPage" day={7} /> },
     ],
@@ -38,7 +45,7 @@ export const router = createBrowserRouter([
   {
     element: <RequireAuth />,
     children: [
-      { path: "/change-password", element: <ForcePasswordChangeModal /> }, // ELAM-36
+      { path: "/change-password", element: <ForcePasswordChangeModal /> }, // ELAM-101
       {
         element: <RequirePasswordChanged />,
         children: [
@@ -50,12 +57,12 @@ export const router = createBrowserRouter([
                 element: <RequireRole roles={["SUPER_ADMIN"]} />,
                 children: [
                   { index: true, element: <P title="Admin overview" feature="F9" component="AdminDashboard" day={7} /> },
-                  { path: "programs", element: <P title="Programs" feature="F2" component="ProgramFormModal" day={2} /> },
-                  { path: "institutions", element: <P title="Institutions" feature="F3" component="InstitutionManager" day={2} /> },
-                  { path: "courses", element: <P title="Courses" feature="F4" component="CourseList" day={2} /> },
-                  { path: "courses/:id", element: <P title="Course builder" feature="F4" component="CourseBuilder" day={2} /> },
-                  { path: "batches", element: <P title="Batches" feature="F5" component="BatchCreatorModal" day={2} /> },
-                  { path: "batches/:id", element: <P title="Batch detail" feature="F6 / F18–19" component="StudentCsvUploader + CloseBatchConfirmModal" day={3} /> },
+                  { path: "programs", element: <ProgramsPage /> }, // ELAM-91 (ELAM-109–112)
+                  { path: "institutions", element: <InstitutionManager /> }, // ELAM-10 (ELAM-41, 42, 116, 117)
+                  { path: "courses", element: <CourseListPage /> }, // ELAM-12 (ELAM-45, 46, 130)
+                  { path: "courses/:id", element: <CourseBuilderPage /> }, // ELAM-12 (ELAM-127–130)
+                  { path: "batches", element: <BatchListPage /> }, // ELAM-14 (ELAM-49, 50, 134, 135)
+                  { path: "batches/:id", element: <BatchDetailPage /> }, // ELAM-14 (ELAM-134, 135) — CSV import comes later
                   { path: "users", element: <P title="Users" feature="F7" component="UserDirectoryTable" day={3} /> },
                   { path: "reports", element: <P title="Reports" feature="F22–23" component="AdminAnalyticsDashboard" day={7} /> },
                 ],
