@@ -1,0 +1,202 @@
+import { Link } from "react-router-dom";
+import { Award, BookOpen, CalendarCheck, CheckCircle2, Clock, Layers, Lock, PlayCircle } from "lucide-react";
+import { useEnrollments, useStudentSummary } from "@/api/student";
+import { useAuth } from "@/auth/useAuth";
+import type { CertificateInfo, CertificateStatus, Enrollment, TestStatus, UpcomingTest } from "@/types/learning";
+import { formatDate } from "@/lib/catalog";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { ProgressBar } from "@/components/ui/progress";
+import { EmptyState } from "@/components/ui/states";
+import {
+  BatchStatusPill, EligibilityBadge, ListSkeleton, pct, SectionError, SectionTitle, SummaryCard, SummaryCardsSkeleton,
+} from "@/components/learning/shared";
+
+const dateTime = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+};
+
+/** Group enrollments by program, keeping the server's order (ELAM-58). */
+function byProgram(list: Enrollment[]) {
+  const groups = new Map<string, { name: string; items: Enrollment[] }>();
+  for (const e of list) {
+    const key = String(e.program.id ?? e.program.name);
+    const g = groups.get(key) ?? { name: e.program.name, items: [] };
+    g.items.push(e);
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * ELAM-18 · T23 — Student dashboard at /student (ELAM-57 layout, ELAM-59 cards, ELAM-58 enrollments,
+ * ELAM-208 progress and attendance, ELAM-209 tests and certificates, ELAM-210 APIs, ELAM-211 states).
+ * The summary and the enrollments are separate requests, so each section loads and fails on its own.
+ */
+export function StudentDashboardPage() {
+  const { user } = useAuth();
+  const summary = useStudentSummary();
+  const enrollments = useEnrollments();
+  const s = summary.data;
+
+  return (
+    <div>
+      <PageHeader title="Dashboard" description={`Welcome${user ? `, ${user.full_name.split(" ")[0]}` : ""}. Your courses, attendance, tests and certificates.`} />
+
+      {/* ELAM-59 */}
+      <section aria-labelledby="student-summary-heading">
+        <h2 id="student-summary-heading" className="sr-only">Summary</h2>
+        {summary.isLoading ? (
+          <SummaryCardsSkeleton label="Loading summary…" />
+        ) : summary.isError ? (
+          <Card><SectionError title="Couldn't load your summary" error={summary.error} onRetry={() => summary.refetch()} /></Card>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <SummaryCard label="Programs" value={s?.total_programs} icon={Layers} />
+            <SummaryCard label="Batches" value={s?.total_batches} icon={BookOpen} />
+            <SummaryCard label="Active" value={s?.active_batches} icon={CheckCircle2} />
+            <SummaryCard label="Closed" value={s?.closed_batches} icon={Lock} />
+          </div>
+        )}
+      </section>
+
+      {/* ELAM-58 / ELAM-208 */}
+      <section aria-labelledby="enrollments-heading">
+        <SectionTitle><span id="enrollments-heading">My batches</span></SectionTitle>
+        {enrollments.isLoading ? (
+          <Card><ListSkeleton label="Loading your batches…" /></Card>
+        ) : enrollments.isError ? (
+          <Card><SectionError title="Couldn't load your batches" error={enrollments.error} onRetry={() => enrollments.refetch()} /></Card>
+        ) : !enrollments.data?.length ? (
+          <Card><EmptyState title="You're not enrolled in any batch yet" description="When your institution adds you to a batch, it will appear here." /></Card>
+        ) : (
+          <div className="space-y-5">
+            {byProgram(enrollments.data).map((g) => (
+              <div key={g.name} data-testid="program-group">
+                <h3 className="mb-2 text-sm font-semibold text-muted-foreground">{g.name}</h3>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {g.items.map((e) => <EnrollmentCard key={String(e.batch.id)} e={e} />)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="grid gap-x-4 lg:grid-cols-2">
+        {/* ELAM-209: upcoming tests */}
+        <section aria-labelledby="tests-heading">
+          <SectionTitle><span id="tests-heading">Upcoming tests</span></SectionTitle>
+          <Card>
+            {summary.isLoading ? <ListSkeleton label="Loading tests…" />
+              : summary.isError ? <SectionError title="Couldn't load your tests" error={summary.error} onRetry={() => summary.refetch()} />
+              : s?.upcoming_tests === undefined ? <EmptyState title="Tests are not available yet" description="Your tests will show here once they're scheduled." />
+              : s.upcoming_tests.length === 0 ? <EmptyState title="No upcoming tests" description="You're all caught up." />
+              : <ul className="divide-y" aria-label="Upcoming tests">{s.upcoming_tests.map((t) => <TestItem key={String(t.id)} t={t} />)}</ul>}
+          </Card>
+        </section>
+
+        {/* ELAM-209: certificate status */}
+        <section aria-labelledby="certs-heading">
+          <SectionTitle><span id="certs-heading">Certificates</span></SectionTitle>
+          <Card>
+            {summary.isLoading ? <ListSkeleton label="Loading certificates…" />
+              : summary.isError ? <SectionError title="Couldn't load your certificates" error={summary.error} onRetry={() => summary.refetch()} />
+              : s?.certificates === undefined ? <EmptyState title="Certificate status is not available yet" />
+              : s.certificates.length === 0 ? <EmptyState title="No certificates yet" description="Certificates appear here when a batch finishes." />
+              : <ul className="divide-y" aria-label="Certificates">{s.certificates.map((c) => <CertificateItem key={c.batch_code} c={c} />)}</ul>}
+          </Card>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function EnrollmentCard({ e }: { e: Enrollment }) {
+  const b = e.batch;
+  const hasProgress = typeof e.progress_pct === "number";
+  return (
+    <Card className="flex flex-col gap-3 p-4" data-testid="enrollment">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-mono text-sm font-medium">{b.batch_code}</p>
+          <p className="break-words font-medium">{b.course_title}</p>
+          <p className="text-xs text-muted-foreground">{b.institution_name} · {formatDate(b.start_date)} – {formatDate(b.end_date)}</p>
+        </div>
+        <BatchStatusPill status={b.status} />
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex justify-between text-xs">
+          <span className="text-muted-foreground">Course progress</span>
+          <span className="font-medium tabular-nums" data-testid="enrollment-progress">{hasProgress ? pct(e.progress_pct) : "Not available yet"}</span>
+        </div>
+        {hasProgress && <ProgressBar value={e.progress_pct as number} label={`Course progress for ${b.batch_code}`} />}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span>
+          <span className="text-muted-foreground">Attendance </span>
+          <span className="font-medium tabular-nums" data-testid="enrollment-attendance">{pct(e.attendance_pct)}</span>
+          <span className="text-muted-foreground"> · minimum {pct(e.min_attendance_pct)}</span>
+        </span>
+        {e.eligibility !== undefined ? <EligibilityBadge value={e.eligibility} /> : <Badge variant="muted">Not available yet</Badge>}
+      </div>
+
+      <div className="mt-auto flex flex-wrap gap-2">
+        <Button asChild size="sm">
+          <Link to={`/student/batches/${b.id}/learn`} aria-label={`Continue learning in ${b.batch_code}`}><PlayCircle aria-hidden="true" /> Continue learning</Link>
+        </Button>
+        <Button asChild size="sm" variant="outline">
+          <Link to={`/student/batches/${b.id}/attendance`} aria-label={`My attendance in ${b.batch_code}`}><CalendarCheck aria-hidden="true" /> My attendance</Link>
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+const TEST_STATUS: Record<TestStatus, { label: string; variant: "default" | "success" | "muted" }> = {
+  UPCOMING: { label: "Upcoming", variant: "default" },
+  AVAILABLE: { label: "Available", variant: "success" },
+  COMPLETED: { label: "Completed", variant: "muted" },
+};
+
+function TestItem({ t }: { t: UpcomingTest }) {
+  const st = TEST_STATUS[t.status] ?? TEST_STATUS.UPCOMING;
+  return (
+    <li className="flex flex-wrap items-start justify-between gap-2 p-4" data-testid="test-item">
+      <div className="min-w-0">
+        <p className="break-words font-medium">{t.title}</p>
+        <p className="text-xs text-muted-foreground"><span className="font-mono">{t.batch_code}</span> · {dateTime(t.starts_at)} – {dateTime(t.ends_at)}</p>
+        {t.status === "UPCOMING" && <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Clock className="size-3" aria-hidden="true" /> Opens soon</p>}
+      </div>
+      {/* No Start button yet: taking tests is a later ticket. */}
+      <Badge variant={st.variant}>{st.label}</Badge>
+    </li>
+  );
+}
+
+const CERT_STATUS: Record<CertificateStatus, { label: string; variant: "success" | "destructive" | "warning" }> = {
+  ELIGIBLE: { label: "Eligible", variant: "success" },
+  NOT_ELIGIBLE: { label: "Not eligible", variant: "destructive" },
+  PENDING: { label: "Pending", variant: "warning" },
+};
+
+function CertificateItem({ c }: { c: CertificateInfo }) {
+  const st = CERT_STATUS[c.status] ?? CERT_STATUS.PENDING;
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 p-4" data-testid="certificate-item">
+      <div className="flex min-w-0 items-center gap-2">
+        <Award className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="font-mono text-sm font-medium">{c.batch_code}</p>
+          {c.program_name && <p className="text-xs text-muted-foreground">{c.program_name}</p>}
+        </div>
+      </div>
+      <Badge variant={st.variant}>{st.label}</Badge>
+    </li>
+  );
+}

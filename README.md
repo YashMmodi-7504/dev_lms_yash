@@ -67,8 +67,8 @@ Choose the matching role in **Sign in as**. With the right password but the wron
 | Role | Email | Password | Notes |
 |---|---|---|---|
 | Super Admin | `admin@edunet.org` | `Admin@123` | Opens `/admin`. Only this account can use the admin screens. |
-| Trainer | `trainer@edunet.org` | `Temp@123` | First login: you must change the password at `/change-password` before anything else. |
-| Student | `student@edunet.org` | `Student@123` | Opens `/student`. |
+| Trainer | `trainer@edunet.org` | `Temp@123` | Ravi Trainer. First login: you must change the password at `/change-password` before anything else. Then opens `/trainer` (3 batches). |
+| Student | `student@edunet.org` | `Student@123` | Priya Student. Opens `/student` (3 batches in 2 programs). |
 
 Five wrong passwords in a row lock an account until reload.
 
@@ -102,11 +102,15 @@ Defined in `src/mocks/adminHandlers.ts`.
 | Course **AI Ethics Primer** (draft, 0 modules) | Publish; delete | Publish is disabled with a hint; delete refused (batch FDP-2024-001 uses it) |
 | Course **Workplace Communication Basics** (published) | Delete | Allowed (no batch uses it) |
 | Course **Digital Safety Essentials** (draft) | Reorder modules (drag or arrows) | The save fails because "Safe browsing checklist" was already removed on the server; the list rolls back to the saved order and an error toast explains why |
+| Course **Digital Skills Starter** (published, Epic 3) | Open it as Priya on S4F-2026-003 | Every material case: YouTube video, a working PDF, a broken PDF, a plain link, a module with two materials (PDF + Vimeo), a module with no material |
+| Course **Course Under Review** (draft, Epic 3) | Open AICTE-2025-004 as Priya | Edge case "course unpublished after batch creation": the student sees "This course isn't published yet" |
 | Batch **S4F-2026-002** | Delete | Allowed (0 students) |
-| Batches **S4F-2026-001**, **AICTE-2025-004**, **S4F-2025-007**, **FDP-2024-001** | Delete | Refused: they have students and records |
+| Batches **S4F-2026-001**, **S4F-2026-003**, **AICTE-2025-004**, **S4F-2025-007**, **FDP-2024-001** | Delete | Refused: they have students and records |
 | Batch **FDP-2024-001** | Edit | Its current picks show as "(archived)" program and institution, "(unpublished)" course and "(inactive)" trainer, and it still saves |
 
 Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive), plus the trainers in the user directory below.
+
+Every batch has a real list of enrolled students, and its student count is always the size of that list: S4F-2026-001 42, AICTE-2025-004 35, S4F-2025-007 30, FDP-2024-001 25, S4F-2026-002 0, S4F-2026-003 12. For Epic 3, **AICTE-2025-004 now belongs to Ravi Trainer and uses "Course Under Review"**, and the new batch **S4F-2026-003** (Skills4Future Foundation, GECN Nagpur, "Digital Skills Starter", Ravi) was added.
 
 ### User directory seed (`/admin/users`)
 
@@ -127,7 +131,7 @@ New users start with invite **Pending** and switch to **Sent** about 4 seconds l
 
 ### Student CSV import test files
 
-Use the uploader on any active batch page, e.g. **S4F-2026-002** (`/admin/batches/104`, 0 students) or **S4F-2026-001** (`/admin/batches/101`, which already has Priya and 10 seed students). Columns: `full_name,email,phone,year,branch,gender`. The **Download template** button gives a ready file.
+Use the uploader on any active batch page, e.g. **S4F-2026-002** (`/admin/batches/104`, 0 students) or **S4F-2026-001** (`/admin/batches/101`, which already has Priya and 41 seed students). Columns: `full_name,email,phone,year,branch,gender`. The **Download template** button gives a ready file.
 
 | File | What happens |
 |---|---|
@@ -145,6 +149,34 @@ Use the uploader on any active batch page, e.g. **S4F-2026-002** (`/admin/batche
 | A name containing `with-url` | The response includes `error_csv_url`; **Download rejected and duplicate rows** fetches it from the mock server with your login token |
 | A name containing `broken-url` | `error_csv_url` returns 404, so the download shows an error toast |
 
+### Epic 3 mock data (trainer and student screens)
+
+Defined in `src/mocks/learningHandlers.ts`, using the same programs, courses, batches and users as the admin mock, so the dashboards come from that data.
+
+| Who | Batches | What to try |
+|---|---|---|
+| **Ravi Trainer** | S4F-2026-001 (active, 8 attendance sessions, 8 questions), S4F-2026-003 (active, no sessions, no questions), AICTE-2025-004 (closed, 5 sessions) | Dashboard cards 3 / 2 / 1 / 49 distinct students. Other trainers' batches (e.g. `/trainer/batches/103/attendance`) show "You don't have access to this batch"; `/trainer/batches/999/…` shows "Batch not found" |
+| **Priya Student** | S4F-2026-001 and S4F-2026-003 (Skills4Future Foundation), AICTE-2025-004 (AICTE Green Skills, closed) | Course progress: 1 of 3 and 2 of 6 modules done. Attendance: 87.5% vs 75% (meets), 40% vs 70% (below, flagged), not evaluated (no sessions). `/student/batches/103/…` → no access |
+
+Attendance rules in the mock: a student with no records is **Not evaluated** (% shown as "—"); below the program's `min_attendance_pct` is **Below requirement** and `is_flagged`; otherwise **Meets requirement**. A second session on the same date returns 409 `DUPLICATE_SESSION` (try 10 Feb 2026 on S4F-2026-001). Closed batches are read-only (409 `BATCH_CLOSED`). Question POSTs with a missing field return 400 `VALIDATION_ERROR`. PDFs stored at `/files/…` are served as small real PDFs generated in the browser.
+
+**Placeholder data:** the student dashboard's **upcoming tests** and **certificate statuses** are made-up samples in the mock (marked `PLACEHOLDER` in `learningHandlers.ts`). Tests and certificates don't exist yet; they come in later epics. Set `localStorage.mockPlaceholders = "off"` and reload to see the dashboard without them ("not available yet").
+
+**Test switches.** Set `localStorage.mockFail` to a comma-separated list, then reload; each named endpoint returns 500 on its own (after the client's two retries the section shows its error with Retry). Remove the key to stop.
+
+| Value | Endpoint |
+|---|---|
+| `trainer-summary` / `trainer-batches` | `GET /trainer/dashboard/summary` / `GET /trainer/batches` |
+| `sessions` / `session` | `GET /batches/:id/attendance` / `GET /attendance-sessions/:id` |
+| `create-session` / `save-attendance` | `POST /batches/:id/attendance` / `PUT /attendance-sessions/:id` |
+| `attendance-summary` | `GET /batches/:id/attendance-summary` |
+| `questions` / `create-question` | `GET` / `POST /batches/:id/questions` |
+| `student-summary` / `student-enrollments` | `GET /student/dashboard/summary` / `GET /student/enrollments` |
+| `course` / `complete-module` | `GET /student/batches/:id/course` / `POST /student/modules/:id/complete` |
+| `my-attendance` | `GET /student/batches/:id/attendance-summary` |
+
+Example: `localStorage.mockFail = "trainer-summary,student-enrollments"`.
+
 ## Jira ticket status
 
 All rows: frontend built against the mock API. They still need checking against the real backend.
@@ -158,12 +190,20 @@ All rows: frontend built against the mock API. They still need checking against 
 | | ELAM-103 Reset password | New password form; separate "Invalid link" and "Link expired" messages, each with "Request a new link" | `src/pages/auth/ResetPasswordPage.tsx` | Frontend done (mock API) |
 | ELAM-104 Public home page | — | Public page at `/`: Login button, about link (opens edunetfoundation.org in a new tab), "What you can do here", who it's for, footer. Logged-in users see "Go to my dashboard". | `src/pages/public/HomePage.tsx` | Frontend done (mock API) |
 | **Epic 2 (ELAM-2)** | | | | |
-| ELAM-91 Programs | ELAM-109–112 | List with status filter, create and edit (eligibility, pass and attendance rules, project mode, certificate template), archive, reactivate, delete | `src/pages/admin/programs/` | Frontend done (mock API) |
+| ELAM-91 Programs | ELAM-109–112 | List with status filter and search (name, sponsor, branches, certificate template; 300 ms; "N of M"; `?q=&status=` in the URL), create and edit (eligibility, pass and attendance rules, project mode, certificate template), archive, reactivate, delete | `src/pages/admin/programs/` | Frontend done (mock API) |
 | ELAM-10 Institutions | ELAM-41, 42, 116, 117 | List, create and edit, archive, reactivate, delete; reactivate offer for an archived code | `src/pages/admin/institutions/` | Frontend done (mock API) |
 | ELAM-12 Courses | ELAM-45, 46, 127–130 | Course list, course builder, PDF or video-link modules, reorder, publish, delete with guards | `src/pages/admin/courses/` | Frontend done (mock API) |
 | ELAM-14 Batches | ELAM-49, 50, 134, 135 | Batch list with search, status and program filters, create and edit (archived/unpublished/inactive picks excluded for new choices), detail page, delete with guards | `src/pages/admin/batches/` | Frontend done (mock API) |
 | ELAM-137 T15 Student CSV Import UI | ELAM-148–155 | Uploader card on the batch page: drop zone, Choose / Replace / Remove, .csv up to 5 MB, template download; one multipart upload; summary cards and overall status; row results with All / Not imported / Imported tabs and Show more; a CSV of the rejected and duplicate rows (server link or built in the browser); request errors with Retry kept apart from row errors | `src/pages/admin/batches/StudentCsvUploader.tsx`, `src/api/users.ts` | Frontend done (mock API) |
 | ELAM-139 T17 User Directory & Invitation UI | ELAM-164–171, 174, 175 | `/admin/users`: server-side search (300 ms), role / status / lock / invite filters, paging with page size, all kept in the URL; details; create and edit (student fields only for students, protected fields not editable); deactivate; resend invite; invite badges and an "invites failed" chip | `src/pages/admin/users/`, `src/api/users.ts` | Frontend done (mock API) |
+
+| **Epic 3 (ELAM-3)** | | | | |
+| ELAM-16 T21 Trainer Dashboard | ELAM-53, 54, 201, 202, 203 | `/trainer`: cards Total assigned / Active / Closed / Enrolled students; batch list (cards on phones, table on desktop) with Attendance, Attendance summary and Question bank links; each part loads and fails on its own | `src/pages/trainer/TrainerDashboardPage.tsx`, `src/api/trainer.ts` | Frontend done (mock API) |
+| ELAM-18 T23 Student Dashboard | ELAM-57, 58, 59, 208, 209, 210, 211 | `/student`: cards; batches grouped by program with progress bar, attendance vs minimum, eligibility, Continue learning and My attendance; upcoming tests and certificate status (placeholder data); separate errors with Retry | `src/pages/student/StudentDashboardPage.tsx`, `src/api/student.ts` | Frontend done (mock API) |
+| ELAM-20 T25 Course Learning | ELAM-62, 63, 215, 216, 217, 218, 219 | `/student/batches/:id/learn`: module list (sidebar / collapsible on phones), `?module=`, Prev/Next, PDF / YouTube / Vimeo / link viewer with fallbacks, Mark as complete, server progress | `src/pages/student/CourseLearningPage.tsx`, `src/components/learning/MaterialViewer.tsx` | Frontend done (mock API) |
+| ELAM-22 T27 Attendance | ELAM-66, 67, 224, 225, 226, 227 | `/trainer/batches/:id/attendance`: batch picker, sessions (newest first), new session form, student list with search and counts, Present/Absent and mark all, save, unsaved-changes warning, duplicate-date handling, closed batches read-only | `src/pages/trainer/AttendancePage.tsx` | Frontend done (mock API) |
+| ELAM-86 T29 Attendance Tracking | ELAM-232–238, 241 | Trainer `/trainer/batches/:id/attendance-summary` (totals, per-student table sortable by %, minimum, badges, flagged rows and filter); student `/student/batches/:id/attendance` | `src/pages/trainer/AttendanceSummaryPage.tsx`, `src/pages/student/StudentAttendancePage.tsx` | Frontend done (mock API) |
+| ELAM-190 T31 Question Bank | ELAM-247–252 | `/trainer/batches/:id/questions`: add form (A–D, correct option), list with the correct option marked, search | `src/pages/trainer/QuestionBankPage.tsx` | Frontend done (mock API) |
 
 **Renumbering note:** the Jira tickets were renumbered on 21 Dec 2026. Old ELAM-33 → ELAM-100, ELAM-36 → ELAM-101, ELAM-38 → ELAM-102 (forgot) and ELAM-103 (reset). Numbers ELAM-40 to ELAM-50 now belong to different (backend) subtasks, so don't read old references to them as these screens.
 
@@ -185,8 +225,16 @@ From `src/routes/router.tsx`. Unbuilt screens show a friendly "Coming soon" card
 | `/admin/batches`, `/admin/batches/:id` | Super Admin | Built (the detail page includes student CSV import) |
 | `/admin/users` | Super Admin | Built (`?q=&role=&is_active=&is_locked=&email_status=&page=&limit=&user=`) |
 | `/admin/reports` | Super Admin | Coming soon |
-| `/trainer` and `/trainer/batches/:id/attendance`, `/questions`, `/tests`, `/project`, `/projects`, plus `/trainer/tests/:id/results` | Trainer | Coming soon |
-| `/student` and `/student/batches/:id/learn`, `/project`, plus `/student/tests/:id/take` | Student | Coming soon |
+| `/trainer` | Trainer | Built (dashboard) |
+| `/trainer/batches/:id/attendance` (`?session=`) | Trainer | Built |
+| `/trainer/batches/:id/attendance-summary` (`?flagged=1`) | Trainer | Built |
+| `/trainer/batches/:id/questions` | Trainer | Built |
+| `/trainer/attendance`, `/trainer/attendance-summary`, `/trainer/questions` | Trainer | Menu entries: open that page for the first active batch |
+| `/trainer/batches/:id/tests`, `/project`, `/projects`, `/trainer/tests/:id/results` | Trainer | Coming soon |
+| `/student` | Student | Built (dashboard) |
+| `/student/batches/:id/learn` (`?module=`) | Student | Built |
+| `/student/batches/:id/attendance` | Student | Built |
+| `/student/batches/:id/project`, `/student/tests/:id/take` | Student | Coming soon |
 | `/403` | Everyone | Built (no access) |
 | any other path | Everyone | Built (page not found) |
 
@@ -283,9 +331,19 @@ This is a summary. **The full contract is in [`docs/API_CONTRACT.md`](docs/API_C
 7. Does creating a user send the invite automatically?
 8. Is gender "Other" accepted, and how do gender-restricted programs treat it?
 
+**Questions from Epic 3** (endpoints and shapes in the contract, §2.8–2.11; questions 36–46 in §8):
+1. The attendance session list and detail paths, and whether saving is a partial update or a full replace.
+2. `DUPLICATE_SESSION` vs `DUPLICATE_ATTENDANCE_DATE`, and whether `details.session_id` is sent.
+3. The trainer and student dashboard summary field names; is `total_students` distinct students?
+4. Can a module have several materials, and do PDF links need the login token?
+5. What the course endpoint returns for an unpublished course, and the access codes (403 `BATCH_ACCESS_DENIED` / 404).
+6. Do upcoming tests and certificates exist yet? The mock sends **placeholder** samples.
+7. ELAM-190: does the trainer or the Super Admin create questions?
+
 ## Not in scope right now
 
-- **Trainer and Student screens**: later epics. Their routes exist and show "Coming soon".
+- **Tests, results and projects** (trainer and student): later tickets. Their routes exist and show "Coming soon".
+- **ELAM-192, ELAM-194, ELAM-196, ELAM-198** (Epic 3): not built in this round.
 
 ## Team
 

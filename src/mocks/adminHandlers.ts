@@ -29,8 +29,14 @@ import { deactivatedEmails } from "./sharedState";
  * | Course "Workplace Communication Basics"            | Published| None                                      | Course delete allowed                           |
  * | Course "Digital Safety Essentials"                 | Draft    | None                                      | Any reorder fails (module 3 was removed on the  |
  * |                                                    |          |                                           | server), so the order rolls back                |
+ * | Course "Digital Skills Starter" (Epic 3)           | Published| S4F-2026-003                              | Video, working PDF, broken PDF, plain link,     |
+ * |                                                    |          |                                           | several materials, a module with no material    |
+ * | Course "Course Under Review" (Epic 3)              | Draft    | AICTE-2025-004                            | Course unpublished after batch creation         |
  * Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive), plus the trainers in the user seed below.
  * Batch S4F-2026-002 has 0 students, so it can be deleted; the others have students.
+ * Every batch has a real enrolment set (see `enrolled`), and student_count is always that set's size.
+ * Epic 3: Ravi Trainer (id 2) teaches S4F-2026-001, S4F-2026-003 and the closed AICTE-2025-004.
+ * Priya Student (id 3) is enrolled in those same three batches (two programs). See learningHandlers.ts.
  * Batch FDP-2024-001 uses an archived program and institution, an unpublished course and an inactive
  * trainer, so its edit form shows each current pick marked "(archived)", "(unpublished)" or "(inactive)".
  *
@@ -59,7 +65,7 @@ import { deactivatedEmails } from "./sharedState";
  *   a name containing "legacy" → the older { errors: [{ row, email, reason }] } shape with no duplicates;
  *   "with-url" → adds error_csv_url (GET …/import-errors/:token, CSV, needs the admin token);
  *   "broken-url" → an error_csv_url that returns 404.
- * - S4F-2026-001 already has Priya and 10 seed students, so their emails come back as "Already in this batch".
+ * - S4F-2026-001 already has Priya and 41 seed students (ids 100–140), so their emails come back as "Already in this batch".
  */
 
 const ADMIN_AUTH = "Bearer mock-token-1";
@@ -104,6 +110,19 @@ const courses: MockCourse[] = [
     { id: 42, title: "Spotting phishing", sequence_order: 2, material_type: "PDF", material_url: "/files/phishing.pdf", file_name: "phishing.pdf", file_size: 640_000 },
     { id: 43, title: "Safe browsing checklist", sequence_order: 3, material_type: "PDF", material_url: "/files/safe-browsing.pdf", file_name: "safe-browsing.pdf", file_size: 310_000 },
   ] },
+  // Epic 3 — the course learning screen's material cases (used by S4F-2026-003). Module 55 also has a
+  // second material (a Vimeo video) that the student course endpoint sends in `materials` (learningHandlers.ts).
+  { id: 5, title: "Digital Skills Starter", description: "Typing, files, safe internet use and online forms — the everyday digital skills for study and work.", is_published: true, modules: [
+    { id: 51, title: "Getting started with computers", sequence_order: 1, material_type: "VIDEO_LINK", material_url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ" },
+    { id: 52, title: "Files and folders handbook", sequence_order: 2, material_type: "PDF", material_url: "/files/files-and-folders.pdf", file_name: "files-and-folders.pdf", file_size: 48_000 },
+    { id: 53, title: "Internet safety handout", sequence_order: 3, material_type: "PDF", material_url: "https://files.edunet-mock.invalid/internet-safety.pdf", file_name: "internet-safety.pdf", file_size: 120_000 }, // broken link on purpose
+    { id: 54, title: "Typing practice", sequence_order: 4, material_type: "VIDEO_LINK", material_url: "https://example.org/typing-practice" }, // not YouTube/Vimeo → "Open resource" card
+    { id: 55, title: "Filling online forms", sequence_order: 5, material_type: "PDF", material_url: "/files/online-forms-guide.pdf", file_name: "online-forms-guide.pdf", file_size: 64_000 },
+    { id: 56, title: "Wrap-up and next steps", sequence_order: 6, material_type: "VIDEO_LINK", material_url: "" }, // no learning material yet
+  ] },
+  // Edge case: "course unpublished after batch creation". AICTE-2025-004 was created while this course was
+  // published; it has since gone back to draft, so its students see "This course isn't published yet".
+  { id: 6, title: "Course Under Review", description: "Being revised by the content team.", is_published: false, modules: [] },
 ];
 
 /**
@@ -161,8 +180,19 @@ const users: MockUser[] = [
   }),
 ];
 
-/** Students enrolled in each batch (by batch id). Only S4F-2026-001 has named students in the seed. */
-const enrolled = new Map<string, Set<number>>([["101", new Set([3, ...Array.from({ length: 10 }, (_, i) => 100 + i)])]]);
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+/**
+ * Students enrolled in each batch (by batch id). student_count is always the size of this set.
+ * Priya (3) is in 101, 106 and 102. Seed students overlap between batches.
+ */
+const enrolled = new Map<string, Set<number>>([
+  ["101", new Set([3, ...range(100, 140)])], // 42
+  ["102", new Set([3, ...range(114, 147)])], // 35
+  ["103", new Set(range(118, 147))], // 30
+  ["105", new Set(range(123, 147))], // 25
+  ["104", new Set<number>()], // 0
+  ["106", new Set([3, ...range(100, 110)])], // 12
+]);
 const enrolledIn = (batchId: unknown) => {
   const key = String(batchId);
   if (!enrolled.has(key)) enrolled.set(key, new Set());
@@ -181,11 +211,16 @@ function sendInvite(u: MockUser, failWhen: (email: string) => boolean) {
 
 const batches: MockBatch[] = [
   { id: 101, batch_code: "S4F-2026-001", program_id: 1, institution_id: 1, course_id: 1, trainer_id: 2, start_date: "2026-01-12", end_date: "2026-04-30", status: "ACTIVE", student_count: 42, certificates_generating: false },
-  { id: 102, batch_code: "AICTE-2025-004", program_id: 3, institution_id: 2, course_id: 1, trainer_id: 10, start_date: "2025-07-01", end_date: "2025-10-31", status: "CLOSED", student_count: 35, certificates_generating: false },
+  // Epic 3: moved to Ravi, and its course is the draft "Course Under Review" (see course 6).
+  { id: 102, batch_code: "AICTE-2025-004", program_id: 3, institution_id: 2, course_id: 6, trainer_id: 2, start_date: "2025-07-01", end_date: "2025-10-31", status: "CLOSED", student_count: 35, certificates_generating: false },
   { id: 103, batch_code: "S4F-2025-007", program_id: 1, institution_id: 5, course_id: 1, trainer_id: 10, start_date: "2025-08-04", end_date: "2025-11-28", status: "CLOSED", student_count: 30, certificates_generating: true },
   { id: 105, batch_code: "FDP-2024-001", program_id: 4, institution_id: 4, course_id: 2, trainer_id: 11, start_date: "2024-06-03", end_date: "2024-09-27", status: "CLOSED", student_count: 25, certificates_generating: false },
   { id: 104, batch_code: "S4F-2026-002", program_id: 1, institution_id: 1, course_id: 1, trainer_id: 10, start_date: "2026-03-02", end_date: "2026-06-30", status: "ACTIVE", student_count: 0, certificates_generating: false },
+  // Epic 3: Ravi's second active batch; no attendance sessions and an empty question bank.
+  { id: 106, batch_code: "S4F-2026-003", program_id: 1, institution_id: 1, course_id: 5, trainer_id: 2, start_date: "2026-09-07", end_date: "2027-01-29", status: "ACTIVE", student_count: 12, certificates_generating: false },
 ];
+// student_count is derived from the enrolment sets, never typed in by hand.
+for (const b of batches) b.student_count = enrolledIn(b.id).size;
 
 let nextId = 1000;
 const newId = () => ++nextId;
@@ -201,6 +236,10 @@ const same = (a: unknown, b: unknown) => String(a) === String(b);
 const byId = <T extends { id: unknown }>(list: T[], id: unknown) => list.find((x) => same(x.id, id));
 const now = () => new Date().toISOString();
 const batchDetails = (list: MockBatch[]) => ({ count: list.length, batches: list.map((b) => ({ id: b.id, code: b.batch_code, status: b.status })) });
+
+/** The admin seed, shared with the Epic 3 trainer and student mock (learningHandlers.ts). Same objects, so changes show everywhere. */
+export const seed = { programs, institutions, courses, batches, users, enrolledIn, batchOut: (b: MockBatch) => batchOut(b) };
+export type SeedBatch = MockBatch;
 
 /** Wraps a handler with the admin check and a short delay, so pending states are visible. */
 function admin(fn: (args: { request: Request; params: PathParams }) => Response | Promise<Response>) {
@@ -385,7 +424,7 @@ async function importStudents(request: Request, params: PathParams) {
   const imported = rows.filter((r) => r.status === "IMPORTED").length;
   const rejected = rows.filter((r) => r.status === "REJECTED").length;
   const duplicates = rows.filter((r) => r.status === "DUPLICATE").length;
-  batch.student_count += imported;
+  batch.student_count = inBatch.size;
   const failedRows = rows.filter((r) => r.status !== "IMPORTED");
 
   if (/legacy/i.test(file.name)) {

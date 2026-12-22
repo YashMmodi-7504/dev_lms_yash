@@ -45,6 +45,10 @@ export const ErrorCode = {
   USER_PHONE_EXISTS: "USER_PHONE_EXISTS", // 409, assumed name — confirm
   USER_INACTIVE: "USER_INACTIVE", // 409, resend invite to an inactive user — assumed name
   CANNOT_DEACTIVATE_SELF: "CANNOT_DEACTIVATE_SELF", // 403, assumed name
+  // Epic 3 — trainer and student batch pages
+  BATCH_ACCESS_DENIED: "BATCH_ACCESS_DENIED", // 403, not the trainer's batch / student not enrolled — assumed name
+  COURSE_NOT_PUBLISHED: "COURSE_NOT_PUBLISHED", // 409, batch course is a draft — assumed name
+  SESSION_NOT_FOUND: "SESSION_NOT_FOUND", // 404 — assumed name
 } as const;
 
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode];

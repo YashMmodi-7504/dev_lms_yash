@@ -1,8 +1,8 @@
 # Edunet Unified LMS: API contract expected by the frontend
 
-> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138). If the backend needs a different shape, tell Yash and the frontend will adapt.
+> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). If the backend needs a different shape, tell Yash and the frontend will adapt.
 
-This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth) and Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory).
+This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance).
 
 **Sources (read these if anything here is unclear):**
 
@@ -12,9 +12,10 @@ This document lists every endpoint the frontend calls today, what it sends, what
 | Auth calls | `src/api/auth.ts`, `src/types/auth.ts` |
 | Super Admin calls | `src/api/admin.ts`, `src/types/admin.ts` |
 | Users and CSV import calls | `src/api/users.ts`, `src/types/users.ts` |
+| Trainer and student calls (Epic 3) | `src/api/trainer.ts`, `src/api/student.ts`, `src/types/learning.ts` |
 | Error code names | `src/api/errorCodes.ts` |
 | How refused deletes/archives are explained | `src/lib/lifecycle.ts` |
-| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin) |
+| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin), `src/mocks/learningHandlers.ts` (trainer and student) |
 
 **Status labels used below:**
 - **Named in Jira**: the ticket names this endpoint.
@@ -104,7 +105,7 @@ After login the frontend routes by `user.role`: `SUPER_ADMIN` → `/admin`, `TRA
 
 | Method and path | Used by | Who | Request | Success `data` | Errors | Status |
 |---|---|---|---|---|---|---|
-| `GET /api/programs` | Programs list, ELAM-109 | Super Admin | none (all programs, active and archived) | `Program[]` | — | **Assumed (please confirm)** |
+| `GET /api/programs` | Programs list, ELAM-109 | Super Admin | none (all programs, active and archived). The ELAM-109 search (name, sponsor, branches, certificate template) and the Active/Archived filter run in the browser and are kept in the page URL (`?q=&status=`); the search can move to a server-side `?q=` later | `Program[]` | — | **Assumed (please confirm)** |
 | `POST /api/programs` | Create program, ELAM-110 | Super Admin | `ProgramInput` (§3) | `Program` | 400 `VALIDATION_ERROR` | Named in Jira |
 | `PUT /api/programs/:id` | Edit program, ELAM-111 | Super Admin | `ProgramInput` | `Program` | 409 `ENTITY_ARCHIVED` (archived programs can't be edited); 404 | Named in Jira |
 | `DELETE /api/programs/:id` | Delete, ELAM-112 | Super Admin | none | `null` | 409 `ENTITY_HAS_ACTIVE_BATCHES`; 409 `ENTITY_HAS_LINKED_RECORDS`; 409 `ENTITY_HAS_CLOSED_BATCHES_ARCHIVE_ONLY`; 404 | Named in Jira |
@@ -170,6 +171,43 @@ Every row here is **Assumed by frontend — please confirm**: the ticket names t
 | `GET <error_csv_url>` | "Download rejected and duplicate rows", ELAM-153 | Super Admin | sent through the same client, so it carries `Authorization: Bearer <token>`. A URL starting with `/api/` is resolved against the API base; a full URL is used as is | **raw CSV body** (`text/csv`), not wrapped in `{ success, data }` | any failure shows a toast; the rest of the screen keeps working | **Assumed by frontend — please confirm** |
 
 If `error_csv_url` is absent, the browser builds the error file itself from the non-imported rows: `row,email,full_name,reason`. The file is saved as `<batch_code>-import-errors-<YYYYMMDD-HHmm>.csv`.
+
+### 2.8 Epic 3 conventions (trainer and student)
+
+- **Numbers and statuses come from the server.** The frontend never recalculates `progress_pct`, `attendance_pct`, `eligibility`, `is_flagged` or any count; it only displays and sorts them. A `null` percentage is shown as "—".
+- **Batch access.** A trainer may only use their own batches; a student only batches they're enrolled in. Another user's batch → **403 `BATCH_ACCESS_DENIED`** (assumed name; any 403 works). An id that doesn't exist → **404**. Both show a friendly "You don't have access to this batch" / "Batch not found" screen. A wrong role on these endpoints → 403 `FORBIDDEN` (the router already sends such users to `/403`).
+- `Eligibility` = `"MEETS_REQUIREMENT" | "BELOW_REQUIREMENT" | "NOT_EVALUATED"`. `NOT_EVALUATED` when the student has no attendance records.
+- `LearningBatch` = `{ id, batch_code, program_id?, program_name, institution_name, course_id?, course_title, trainer_name?, start_date, end_date, status: "ACTIVE"|"CLOSED", student_count? }` — the admin `Batch` also works.
+
+### 2.9 Trainer: dashboard ELAM-16, attendance ELAM-22, summary ELAM-86, question bank ELAM-190
+
+| Method and path | Used by | Request | Success `data` | Errors | Status |
+|---|---|---|---|---|---|
+| `GET /api/trainer/batches` | Dashboard list (ELAM-54), batch picker on every per-batch page | none | `LearningBatch[]` — the trainer's own batches only | — | Named in Jira (ELAM-202) |
+| `GET /api/trainer/dashboard/summary` | Dashboard cards (ELAM-201) | none | `{ total_batches, active_batches, closed_batches, total_students }` | — | Path named in Jira; **field names assumed — please confirm** |
+| `GET /api/batches/:id/attendance` | Session list (ELAM-67) | none | `AttendanceSession[]` = `[{ id, batch_id, date: "YYYY-MM-DD", topic }]` (the UI sorts newest first) | 403, 404 | **Assumed by frontend — please confirm** |
+| `POST /api/batches/:id/attendance` | New session (ELAM-67) | `{ date: "YYYY-MM-DD", topic }` (topic 1–200, date not in the future) | `AttendanceSession` (201) | 409 **`DUPLICATE_SESSION`** with `details.session_id` → "A session already exists for this date" + **Open it** (`DUPLICATE_ATTENDANCE_DATE` is accepted too); 409 `BATCH_CLOSED`; 400 `VALIDATION_ERROR` (`details.fields`); 403; 404 | Named in Jira (ELAM-226) |
+| `GET /api/attendance-sessions/:id` | Open a session (ELAM-224) | none | `{ id, batch_id, date, topic, students: [{ student_id, full_name, email, status: "PRESENT"|"ABSENT"|null }] }` — every enrolled student, `null` = not marked | 404 `SESSION_NOT_FOUND` (assumed); 403 | **Assumed by frontend — please confirm** |
+| `PUT /api/attendance-sessions/:id` | Save attendance (ELAM-225) | `{ records: [{ student_id, status: "PRESENT"|"ABSENT" }] }` — only marked students; a full replace of those students' marks | the updated session detail (the UI refetches either way) | 409 `BATCH_CLOSED`; 400 `VALIDATION_ERROR`; 403; 404 | Named in Jira (ELAM-226) |
+| `GET /api/batches/:id/attendance-summary` | Trainer summary (ELAM-233–236) | none | `{ batch, min_attendance_pct, total_sessions, average_attendance_pct?, students: [{ student_id, full_name, email, present, absent, total_recorded, attendance_pct: number|null, eligibility, is_flagged }] }`. `average_attendance_pct` is shown only when sent | 403, 404 | Named in Jira (ELAM-237); `average_attendance_pct` optional |
+| `GET /api/batches/:id/questions` | Question list (ELAM-249) | none | `Question[]` = `[{ id, question_text, option_a, option_b, option_c, option_d, correct_option: "A"|"B"|"C"|"D", created_at? }]` (newest first) | 403, 404 | Named in Jira (ELAM-251) |
+| `POST /api/batches/:id/questions` | Add question (ELAM-248/250) | `{ question_text, option_a, option_b, option_c, option_d, correct_option }`, all trimmed | `Question` (201); the UI puts it at the top at once, then refetches | 400 `VALIDATION_ERROR` with `details.fields` (e.g. missing option); 409 `BATCH_CLOSED` (the UI also disables the form on closed batches — assumed rule); 403; 404 | Named in Jira (ELAM-251) |
+
+### 2.10 Student: dashboard ELAM-18, course learning ELAM-20, own attendance ELAM-86
+
+| Method and path | Used by | Request | Success `data` | Errors | Status |
+|---|---|---|---|---|---|
+| `GET /api/student/enrollments` | Dashboard batches (ELAM-58, 208) | none | `[{ batch: LearningBatch, program: { id?, name }, progress_pct?: number|null, attendance_pct?: number|null, min_attendance_pct?, eligibility? }]`. Missing `progress_pct` / `eligibility` → "Not available yet" | — | Path named in Jira (ELAM-210); **per-batch fields assumed** |
+| `GET /api/student/dashboard/summary` | Cards (ELAM-59), upcoming tests and certificates (ELAM-209) | none | `{ total_programs, total_batches, active_batches, closed_batches, upcoming_tests?: [{ id, title, batch_code, starts_at, ends_at, status: "UPCOMING"|"AVAILABLE"|"COMPLETED" }], certificates?: [{ batch_code, program_name?, status: "ELIGIBLE"|"NOT_ELIGIBLE"|"PENDING" }] }`. A missing `upcoming_tests` / `certificates` shows "not available yet" | — | Path named in Jira; **tests and certificates are placeholders — those features don't exist yet** |
+| `GET /api/student/batches/:id/course` | Course learning (ELAM-62, 63, 217) | none | `{ batch, course: { id, title, description, is_published? }, modules: [{ id, title, sequence_order, material_type: "PDF"|"VIDEO_LINK"|null, material_url: string|null, materials?: [{ type, url, title? }], completed }], progress_pct, completed_count?, total_modules? }`. Modules in server order. `materials` (several per module) wins over the single `material_type`/`material_url` | 409 **`COURSE_NOT_PUBLISHED`** (assumed; `course.is_published: false` is handled the same) → "This course isn't published yet"; 403 (not enrolled); 404 | Named in Jira (ELAM-218); `materials`, counts and the not-published code assumed |
+| `POST /api/student/modules/:id/complete` | Mark as complete (ELAM-216) | none | `{ module_id, completed: true, progress_pct, completed_count?, total_modules? }`. Must be idempotent: a second call returns the same | 403; 404; 409 `COURSE_NOT_PUBLISHED` | Named in Jira (ELAM-218) |
+| `GET /api/student/batches/:id/attendance-summary` | My attendance (ELAM-241) and dashboard | none | `{ batch, min_attendance_pct, present, absent, total_recorded, attendance_pct: number|null, eligibility, sessions?: [{ date, topic, status: "PRESENT"|"ABSENT"|null }] }` | 403; 404 | Named in Jira (ELAM-237); `sessions` optional |
+
+### 2.11 Material links the viewer understands (ELAM-215)
+
+- `PDF`: shown inline in `<object type="application/pdf">` with **Open in new tab** and **Download**. The UI first checks the link can be reached; if not (or it's not a PDF), it shows a fallback with the same two buttons. Cross-site PDFs need CORS or are only checked for "reachable".
+- `VIDEO_LINK`: `https://` YouTube (`watch?v=`, `youtu.be/`, `/embed/`, `/shorts/`) → `youtube-nocookie.com/embed/<id>`; Vimeo (`vimeo.com/<id>`) → `player.vimeo.com/video/<id>`. Any other link → an "Open resource" card (`target="_blank" rel="noopener noreferrer"`).
+- No material → "This module has no learning material yet."
 
 ---
 
@@ -596,6 +634,8 @@ POST /api/batches/101/import-students   (multipart, field "file")
 | Admin endpoints without a valid admin token | Would log the user out on 401 | Returns 403 `FORBIDDEN`, never 401 |
 | Login vs user directory | One backend user table | Separate lists. Only deactivation is linked: deactivating a demo login account (Ravi, Priya) makes its login return `AUTH_ACCOUNT_INACTIVE` |
 | Invite delivery | Shows `email_status` as sent | New users start `PENDING` and become `SENT` after about 4 s; emails containing `fail` / `invalid` become `FAILED` |
+| Epic 3 failure switches | — | `localStorage.mockFail` (comma-separated: `trainer-summary`, `trainer-batches`, `sessions`, `session`, `create-session`, `save-attendance`, `attendance-summary`, `questions`, `create-question`, `student-summary`, `student-enrollments`, `course`, `complete-module`, `my-attendance`) → 500 for that endpoint; `localStorage.mockPlaceholders = "off"` drops the placeholder tests and certificates |
+| Uploaded PDFs | Opens `material_url` as given | `/files/…` URLs become small generated PDFs (`blob:` URLs) |
 | CSV test switches | — | File names `server-error.csv` (500), `weird.csv` (unexpected shape), `*legacy*` (older `errors` shape), `*with-url*` / `*broken-url*` (`error_csv_url` that works / 404s) |
 
 ---
@@ -650,3 +690,17 @@ POST /api/batches/101/import-students   (multipart, field "file")
 33. **Invites on create:** does `POST /users` send the invite automatically? What is `email_status` right after creation, `PENDING`?
 34. **Resend:** does it reset `is_first_login` to `true` and unlock a locked account? What does it return, and is a delivery failure a 200 with `email_status: FAILED` or an error status?
 35. **Reactivation:** is there a way to reactivate a deactivated user? The ticket doesn't mention one, so the UI has none.
+
+**Epic 3 (trainer and student), all assumed by frontend unless the row above says "Named in Jira" — please confirm:**
+
+36. **Attendance session list and detail:** are they `GET /batches/:id/attendance` (list) and `GET /attendance-sessions/:id` (detail with `students[]`, `status: null` for not marked)? Or is the detail inside the list, or under `/batches/:id/attendance/:sessionId`?
+37. **Saving attendance:** is `PUT /attendance-sessions/:id { records }` a partial update (only the students sent) or a full replace? Can a mark be cleared back to "not marked"? Is editing allowed for any past date, and is a closed batch 409 `BATCH_CLOSED`?
+38. **Duplicate session:** is it 409 `DUPLICATE_SESSION` or `DUPLICATE_ATTENDANCE_DATE`, and does `details.session_id` come back so the UI can offer "Open it"? Are future dates refused (400)?
+39. **Trainer summary fields:** `{ total_batches, active_batches, closed_batches, total_students }` — is `total_students` distinct students (the mock) or the sum of batch counts?
+40. **Student summary:** are `total_programs`, `total_batches`, `active_batches`, `closed_batches` the names? Do `upcoming_tests` and `certificates` exist yet (the mock sends placeholder samples; the UI shows "not available yet" when they're missing)?
+41. **Enrollment fields:** does `GET /student/enrollments` include `progress_pct`, `attendance_pct`, `min_attendance_pct` and `eligibility` per batch, or must the UI call the per-batch endpoints?
+42. **Course materials:** can a module have several materials (`materials[]`), or only one `material_type`/`material_url`? Are PDF URLs public, signed (do they expire?), or do they need the `Authorization` header (an `<object>` can't send it)? Are `completed_count` and `total_modules` sent? (If not, the UI counts the server's `completed` flags.)
+43. **Unpublished course:** what does `GET /student/batches/:id/course` return when the batch's course is a draft — 409 `COURSE_NOT_PUBLISHED`, 404, or 200 with `is_published: false`?
+44. **Eligibility rule:** is `MEETS_REQUIREMENT` `attendance_pct >= min_attendance_pct` (the mock), and is `is_flagged` exactly "below the minimum"? Is `attendance_pct` rounded (the mock uses 1 decimal)?
+45. **Access codes:** is a trainer's other batch / a student's non-enrolled batch 403 `BATCH_ACCESS_DENIED` (or plain `FORBIDDEN`), and an unknown id 404?
+46. **Question bank (ELAM-190):** the ticket has the **trainer** create questions per batch, but the earlier design had the **Super Admin** create the bank and trainers only publish tests from it. Which is right? Are closed batches read-only for questions? Are there length limits, and can questions be edited or deleted (not built)?
