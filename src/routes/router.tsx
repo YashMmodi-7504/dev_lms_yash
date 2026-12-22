@@ -16,6 +16,15 @@ import { CourseListPage } from "@/pages/admin/courses/CourseListPage";
 import { CourseBuilderPage } from "@/pages/admin/courses/CourseBuilderPage";
 import { BatchListPage } from "@/pages/admin/batches/BatchListPage";
 import { BatchDetailPage } from "@/pages/admin/batches/BatchDetailPage";
+import { UserDirectoryPage } from "@/pages/admin/users/UserDirectoryPage";
+import { TrainerDashboardPage } from "@/pages/trainer/TrainerDashboardPage";
+import { AttendancePage } from "@/pages/trainer/AttendancePage";
+import { AttendanceSummaryPage } from "@/pages/trainer/AttendanceSummaryPage";
+import { QuestionBankPage } from "@/pages/trainer/QuestionBankPage";
+import { TrainerSectionRedirect } from "@/pages/trainer/TrainerSectionRedirect";
+import { StudentDashboardPage } from "@/pages/student/StudentDashboardPage";
+import { CourseLearningPage } from "@/pages/student/CourseLearningPage";
+import { StudentAttendancePage } from "@/pages/student/StudentAttendancePage";
 
 /**
  * Every route from the blueprint (§3). Screens not built yet use PlaceholderPage;
@@ -62,8 +71,8 @@ export const router = createBrowserRouter([
                   { path: "courses", element: <CourseListPage /> }, // ELAM-12 (ELAM-45, 46, 130)
                   { path: "courses/:id", element: <CourseBuilderPage /> }, // ELAM-12 (ELAM-127–130)
                   { path: "batches", element: <BatchListPage /> }, // ELAM-14 (ELAM-49, 50, 134, 135)
-                  { path: "batches/:id", element: <BatchDetailPage /> }, // ELAM-14 (ELAM-134, 135) — CSV import comes later
-                  { path: "users", element: <P title="Users" feature="F7" component="UserDirectoryTable" day={3} /> },
+                  { path: "batches/:id", element: <BatchDetailPage /> }, // ELAM-14 (ELAM-134, 135) + ELAM-137 CSV import (ELAM-148–154)
+                  { path: "users", element: <UserDirectoryPage /> }, // ELAM-139 (ELAM-164–171, 174)
                   { path: "reports", element: <P title="Reports" feature="F22–23" component="AdminAnalyticsDashboard" day={7} /> },
                 ],
               },
@@ -71,9 +80,13 @@ export const router = createBrowserRouter([
                 path: "/trainer",
                 element: <RequireRole roles={["TRAINER"]} />,
                 children: [
-                  { index: true, element: <P title="My batches" feature="F9" component="TrainerDashboard" day={4} /> },
-                  { path: "batches/:id/attendance", element: <P title="Attendance" feature="F11–12" component="AttendanceSheet" day={4} /> },
-                  { path: "batches/:id/questions", element: <P title="Question bank" feature="F13" component="QuestionBankManager" day={5} /> },
+                  { index: true, element: <TrainerDashboardPage /> }, // ELAM-16 (ELAM-53, 54, 201–203)
+                  { path: "attendance", element: <TrainerSectionRedirect section="attendance" /> }, // menu entry → first batch
+                  { path: "attendance-summary", element: <TrainerSectionRedirect section="attendance-summary" /> },
+                  { path: "questions", element: <TrainerSectionRedirect section="questions" /> },
+                  { path: "batches/:id/attendance", element: <AttendancePage /> }, // ELAM-22 (ELAM-66, 67, 224–227)
+                  { path: "batches/:id/attendance-summary", element: <AttendanceSummaryPage /> }, // ELAM-86 (ELAM-232–236, 238)
+                  { path: "batches/:id/questions", element: <QuestionBankPage /> }, // ELAM-190 (ELAM-247–252)
                   { path: "batches/:id/tests", element: <P title="Tests" feature="F14" component="TestSchedulerModal" day={5} /> },
                   { path: "tests/:id/results", element: <P title="Test results" feature="F17" component="BatchResultsTable" day={5} /> },
                   { path: "batches/:id/project", element: <P title="Project brief" feature="P1" component="ProjectBriefForm" day={6} /> },
@@ -84,8 +97,9 @@ export const router = createBrowserRouter([
                 path: "/student",
                 element: <RequireRole roles={["STUDENT"]} />,
                 children: [
-                  { index: true, element: <P title="My learning" feature="F9 / F20" component="StudentDashboard" day={4} /> },
-                  { path: "batches/:id/learn", element: <P title="Course" feature="F10" component="CoursePlayer" day={4} /> },
+                  { index: true, element: <StudentDashboardPage /> }, // ELAM-18 (ELAM-57–59, 208–211)
+                  { path: "batches/:id/learn", element: <CourseLearningPage /> }, // ELAM-20 (ELAM-62, 63, 215–219)
+                  { path: "batches/:id/attendance", element: <StudentAttendancePage /> }, // ELAM-86 (ELAM-241)
                   { path: "batches/:id/project", element: <P title="Capstone project" feature="P2–P4" component="TeamBuilderPanel" day={6} /> },
                   { path: "tests/:id/take", element: <P title="Test" feature="F15–16" component="LiveTestRunner" day={5} /> },
                 ],

@@ -1,10 +1,23 @@
 import {
-  BarChart3, BookOpen, Building2, ClipboardList, GraduationCap, LayoutDashboard, Layers, Users,
+  BarChart3, BookOpen, Building2, CalendarCheck, ClipboardList, FileQuestion, GraduationCap, LayoutDashboard, Layers, Users,
   type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/types/auth";
 
-export interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean; }
+export interface NavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  end?: boolean;
+  /** Extra paths that also mark this item as current (e.g. the per-batch pages behind a menu shortcut). */
+  activeOn?: RegExp;
+}
+
+/**
+ * True when the item's extra pattern matches the current path. NavLink only marks its own `to` as current,
+ * so the menus render such an item as a plain Link with aria-current="page".
+ */
+export const isExtraActive = (item: NavItem, pathname: string) => item.activeOn?.test(pathname) ?? false;
 
 export const NAV: Record<Role, NavItem[]> = {
   SUPER_ADMIN: [
@@ -16,6 +29,13 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: "/admin/users", label: "Users", icon: Users },
     { to: "/admin/reports", label: "Reports", icon: BarChart3 },
   ],
-  TRAINER: [{ to: "/trainer", label: "My batches", icon: LayoutDashboard, end: true }],
-  STUDENT: [{ to: "/student", label: "My learning", icon: GraduationCap, end: true }],
+  TRAINER: [
+    { to: "/trainer", label: "Dashboard", icon: LayoutDashboard, end: true },
+    // Per-batch pages: these open the first active batch; the batch picker on each page switches batch.
+    { to: "/trainer/attendance", label: "Attendance", icon: CalendarCheck, activeOn: /^\/trainer\/batches\/[^/]+\/attendance\/?$/ },
+    { to: "/trainer/attendance-summary", label: "Attendance summary", icon: BarChart3, activeOn: /^\/trainer\/batches\/[^/]+\/attendance-summary\/?$/ },
+    { to: "/trainer/questions", label: "Question bank", icon: FileQuestion, activeOn: /^\/trainer\/batches\/[^/]+\/questions\/?$/ },
+  ],
+  // Course learning and My attendance are opened per batch from the dashboard.
+  STUDENT: [{ to: "/student", label: "Dashboard", icon: GraduationCap, end: true }],
 };

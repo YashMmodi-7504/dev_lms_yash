@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { GraduationCap, LogOut } from "lucide-react";
 import { useAuth } from "@/auth/useAuth";
 import { ROLE_HOME, ROLE_LABEL } from "@/auth/roles";
@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { BackButton } from "./BackButton";
 import { MobileNav } from "./MobileNav";
-import { NAV } from "./navConfig";
+import { NAV, isExtraActive } from "./navConfig";
 
 export function AppShell() {
   const { user, logout } = useAuth();
@@ -26,22 +26,20 @@ export function AppShell() {
           Edunet LMS
         </div>
         <nav className="flex-1 space-y-1 p-3">
-          {items.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                cn(
-                  "flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground",
-                  isActive && "bg-accent font-medium text-foreground",
-                )
-              }
-            >
-              <Icon className="size-4" />
-              {label}
-            </NavLink>
-          ))}
+          {items.map((item) => {
+            const { to, label, icon: Icon, end } = item;
+            const cls = (active: boolean) =>
+              cn(
+                "flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground",
+                active && "bg-accent font-medium text-foreground",
+              );
+            const body = <><Icon className="size-4" />{label}</>;
+            return isExtraActive(item, pathname) ? (
+              <Link key={to} to={to} aria-current="page" className={cls(true)}>{body}</Link>
+            ) : (
+              <NavLink key={to} to={to} end={end} className={({ isActive }) => cls(isActive)}>{body}</NavLink>
+            );
+          })}
         </nav>
       </aside>
 

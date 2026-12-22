@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { GraduationCap, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import type { NavItem } from "./navConfig";
+import { isExtraActive, type NavItem } from "./navConfig";
 
 /**
  * Phone menu (below md): a sheet that slides in from the left with the same links as the sidebar.
@@ -40,23 +40,22 @@ export function MobileNav({ items }: { items: NavItem[] }) {
             </DialogPrimitive.Close>
           </div>
           <nav className="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Main">
-            {items.map(({ to, label, icon: Icon, end }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                onClick={() => setOpen(false)}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground",
-                    isActive && "bg-accent font-medium text-foreground",
-                  )
-                }
-              >
-                <Icon className="size-4" aria-hidden="true" />
-                {label}
-              </NavLink>
-            ))}
+            {items.map((item) => {
+              const { to, label, icon: Icon, end } = item;
+              const cls = (active: boolean) =>
+                cn(
+                  "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground",
+                  active && "bg-accent font-medium text-foreground",
+                );
+              const body = <><Icon className="size-4" aria-hidden="true" />{label}</>;
+              // Close first: if the page blocks leaving (unsaved changes), its own dialog then opens on a closed menu.
+              const close = () => setOpen(false);
+              return isExtraActive(item, pathname) ? (
+                <Link key={to} to={to} aria-current="page" onClick={close} className={cls(true)}>{body}</Link>
+              ) : (
+                <NavLink key={to} to={to} end={end} onClick={close} className={({ isActive }) => cls(isActive)}>{body}</NavLink>
+              );
+            })}
           </nav>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

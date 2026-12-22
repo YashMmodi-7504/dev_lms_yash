@@ -11,8 +11,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { BatchCreatorModal } from "./BatchCreatorModal";
 import { BatchStatusBadge, deleteBatchCopy } from "./BatchListPage";
+import { StudentCsvUploader } from "./StudentCsvUploader";
 
-/** ELAM-14 · T13 — Batch detail at /admin/batches/:id: info card with Edit (ELAM-134) and Delete (ELAM-135). */
+/**
+ * ELAM-14 · T13 — Batch detail at /admin/batches/:id: info card with Edit (ELAM-134) and Delete (ELAM-135).
+ * ELAM-137 · T15 — the student CSV import card sits under it.
+ */
 export function BatchDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
@@ -66,6 +70,8 @@ export function BatchDetailPage() {
           </dl>
         </CardContent>
       </Card>
+
+      <StudentCsvUploader key={String(batch.id)} batch={batch} />
 
       <BatchCreatorModal open={editOpen} onOpenChange={setEditOpen} batch={batch} />
       {deleteOpen && (

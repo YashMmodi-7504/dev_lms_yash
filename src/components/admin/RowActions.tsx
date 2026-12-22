@@ -33,6 +33,7 @@ export function RowActions({
   onView,
   onEdit,
   editDisabledReason,
+  extra,
   onArchive,
   onReactivate,
   onDelete,
@@ -41,6 +42,8 @@ export function RowActions({
   onView?: () => void;
   onEdit?: () => void;
   editDisabledReason?: string;
+  /** More actions after Edit, e.g. Deactivate or Resend invite. Labels get the row name added. */
+  extra?: { key: string; icon: Icon; label: string; onClick: () => void; disabledReason?: string; tone?: "destructive" }[];
   onArchive?: () => void;
   onReactivate?: () => void;
   onDelete?: () => void;
@@ -49,6 +52,7 @@ export function RowActions({
     <div className="flex items-center justify-end gap-0.5">
       {onView && <IconAction icon={Eye} label={`View ${name}`} onClick={onView} />}
       {onEdit && <IconAction icon={Pencil} label={`Edit ${name}`} onClick={onEdit} disabledReason={editDisabledReason} />}
+      {extra?.map((a) => <IconAction key={a.key} icon={a.icon} label={`${a.label} ${name}`} onClick={a.onClick} disabledReason={a.disabledReason} tone={a.tone} />)}
       {onArchive && <IconAction icon={Archive} label={`Archive ${name}`} onClick={onArchive} />}
       {onReactivate && <IconAction icon={ArchiveRestore} label={`Reactivate ${name}`} onClick={onReactivate} />}
       {onDelete && <IconAction icon={Trash2} label={`Delete ${name}`} onClick={onDelete} tone="destructive" />}
