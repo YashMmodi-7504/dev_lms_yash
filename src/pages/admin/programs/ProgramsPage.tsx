@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Plus, Search } from "lucide-react";
 import { useLifecycleAction, usePrograms, type LifecycleAction } from "@/api/admin";
 import type { Program } from "@/types/admin";
-import { BRANCHES, YEARS } from "@/lib/catalog";
+import { BRANCHES, CERT_TEMPLATES, YEARS } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 import { ConfirmActionDialog } from "@/components/admin/ConfirmActionDialog";
 import { RowActions } from "@/components/admin/RowActions";
@@ -11,6 +12,7 @@ import { StatusFilter, matchesStatus, type StatusFilterValue } from "@/component
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ProgramFormModal } from "./ProgramFormModal";
@@ -29,19 +31,50 @@ const projectLabel = (p: Program) => {
 
 type Pending = { action: LifecycleAction; program: Program } | null;
 
+const templateLabel = (id: string) => CERT_TEMPLATES.find((t) => t.value === id)?.label ?? id;
+/** Text the search box looks in: name, sponsor, branches and certificate template (id and label). */
+const haystack = (p: Program) =>
+  [p.name, p.sponsor, ...p.eligibility_branches, p.cert_template_id, templateLabel(p.cert_template_id)].join(" ").toLowerCase();
+const STATUSES: StatusFilterValue[] = ["ALL", "ACTIVE", "ARCHIVED"];
+
 /**
  * ELAM-91 · T7 — Program Management UI at /admin/programs.
  * ELAM-109 list, ELAM-110 create, ELAM-111 edit, ELAM-112 delete / archive / reactivate.
+ * Search (name, sponsor, branches, certificate template) works together with the status filter.
  */
 export function ProgramsPage() {
   const { data, isLoading, isError, error, refetch } = usePrograms();
   const lifecycle = useLifecycleAction("programs");
-  const [filter, setFilter] = useState<StatusFilterValue>("ALL");
   const [form, setForm] = useState<{ open: boolean; program?: Program }>({ open: false });
   const [pending, setPending] = useState<Pending>(null);
 
+  // Search and status live in the URL (?q=&status=), so they survive opening the form and refreshing.
+  const [sp, setSp] = useSearchParams();
+  const spRef = useRef(sp);
+  spRef.current = sp;
+  const setParam = (key: string, value: string | undefined) => {
+    const next = new URLSearchParams(spRef.current);
+    if (value) next.set(key, value); else next.delete(key);
+    setSp(next, { replace: true });
+  };
+  const statusParam = sp.get("status")?.toUpperCase() as StatusFilterValue | undefined;
+  const filter: StatusFilterValue = statusParam && STATUSES.includes(statusParam) ? statusParam : "ALL";
+  const setFilter = (v: StatusFilterValue) => setParam("status", v === "ALL" ? undefined : v.toLowerCase());
+  const urlQ = sp.get("q") ?? "";
+  const [text, setText] = useState(urlQ);
+  useEffect(() => { setText(urlQ); }, [urlQ]);
+  useEffect(() => {
+    if (text.trim() === (spRef.current.get("q") ?? "")) return;
+    const t = setTimeout(() => setParam("q", text.trim() || undefined), 300);
+    return () => clearTimeout(t);
+  }, [text]);
+  const clear = () => { setText(""); setSp(new URLSearchParams(), { replace: true }); };
+
   const programs = useMemo(() => data ?? [], [data]);
-  const rows = programs.filter((p) => matchesStatus(filter, p.status));
+  // The programs mock returns the full list, so searching happens here in the browser.
+  // This can move to a server-side ?q= parameter on GET /api/programs later.
+  const q = urlQ.trim().toLowerCase();
+  const rows = programs.filter((p) => matchesStatus(filter, p.status) && (!q || haystack(p).includes(q)));
   const run = (action: LifecycleAction, program: Program) => lifecycle.mutateAsync({ id: program.id, action });
 
   const newButton = <Button onClick={() => setForm({ open: true })}><Plus aria-hidden="true" /> New program</Button>;
@@ -56,7 +89,13 @@ export function ProgramsPage() {
 
       {programs.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-3">
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search name, sponsor, branch…" aria-label="Search programs" className="pl-8" />
+          </div>
           <StatusFilter value={filter} onChange={setFilter} items={programs} ariaLabel="Filter programs by status" />
+          {(q || filter !== "ALL") && <Button variant="ghost" size="sm" onClick={clear}>Clear</Button>}
+          <p className="text-sm text-muted-foreground sm:ml-auto" aria-live="polite">{rows.length} of {programs.length}</p>
         </div>
       )}
 
@@ -68,7 +107,11 @@ export function ProgramsPage() {
         ) : programs.length === 0 ? (
           <EmptyState title="No programs yet" description="Create the first program to start setting up batches." action={newButton} />
         ) : rows.length === 0 ? (
-          <EmptyState title={filter === "ARCHIVED" ? "No archived programs" : "No active programs"} />
+          q ? (
+            <EmptyState title="No programs match" description="Try a different search or status." action={<Button variant="outline" size="sm" onClick={clear}>Clear filters</Button>} />
+          ) : (
+            <EmptyState title={filter === "ARCHIVED" ? "No archived programs" : "No active programs"} />
+          )
         ) : (
           <Table>
             <TableHeader>
