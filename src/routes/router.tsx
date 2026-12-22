@@ -16,6 +16,7 @@ import { CourseListPage } from "@/pages/admin/courses/CourseListPage";
 import { CourseBuilderPage } from "@/pages/admin/courses/CourseBuilderPage";
 import { BatchListPage } from "@/pages/admin/batches/BatchListPage";
 import { BatchDetailPage } from "@/pages/admin/batches/BatchDetailPage";
+import { UserDirectoryPage } from "@/pages/admin/users/UserDirectoryPage";
 
 /**
  * Every route from the blueprint (§3). Screens not built yet use PlaceholderPage;
@@ -62,8 +63,8 @@ export const router = createBrowserRouter([
                   { path: "courses", element: <CourseListPage /> }, // ELAM-12 (ELAM-45, 46, 130)
                   { path: "courses/:id", element: <CourseBuilderPage /> }, // ELAM-12 (ELAM-127–130)
                   { path: "batches", element: <BatchListPage /> }, // ELAM-14 (ELAM-49, 50, 134, 135)
-                  { path: "batches/:id", element: <BatchDetailPage /> }, // ELAM-14 (ELAM-134, 135) — CSV import comes later
-                  { path: "users", element: <P title="Users" feature="F7" component="UserDirectoryTable" day={3} /> },
+                  { path: "batches/:id", element: <BatchDetailPage /> }, // ELAM-14 (ELAM-134, 135) + ELAM-137 CSV import (ELAM-148–154)
+                  { path: "users", element: <UserDirectoryPage /> }, // ELAM-139 (ELAM-164–171, 174)
                   { path: "reports", element: <P title="Reports" feature="F22–23" component="AdminAnalyticsDashboard" day={7} /> },
                 ],
               },

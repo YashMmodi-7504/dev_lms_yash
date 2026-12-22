@@ -1,9 +1,13 @@
 import { delay, http, HttpResponse, type PathParams } from "msw";
-import type { Batch, Course, CourseModule, Institution, Program, Trainer } from "@/types/admin";
+import type { Batch, Course, CourseModule, Institution, Program } from "@/types/admin";
+import type { EmailStatus, Gender, ImportRow, User } from "@/types/users";
+import type { Role } from "@/types/auth";
+import { deactivatedEmails } from "./sharedState";
 
 /**
  * In-browser fake API for Epic 2 (ELAM-2): programs (ELAM-90), institutions (ELAM-9),
- * courses (ELAM-11), batches (ELAM-13) and the trainer list. Frontend testing only — not backend code.
+ * courses (ELAM-11), batches (ELAM-13), the user directory (ELAM-138) and student CSV import (ELAM-136).
+ * Frontend testing only — not backend code.
  * Only the Super Admin token (admin@edunet.org → mock-token-1) is accepted; anyone else gets 403.
  * State lives in memory and resets on page reload.
  *
@@ -25,10 +29,37 @@ import type { Batch, Course, CourseModule, Institution, Program, Trainer } from 
  * | Course "Workplace Communication Basics"            | Published| None                                      | Course delete allowed                           |
  * | Course "Digital Safety Essentials"                 | Draft    | None                                      | Any reorder fails (module 3 was removed on the  |
  * |                                                    |          |                                           | server), so the order rolls back                |
- * Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive).
+ * Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive), plus the trainers in the user seed below.
  * Batch S4F-2026-002 has 0 students, so it can be deleted; the others have students.
  * Batch FDP-2024-001 uses an archived program and institution, an unpublished course and an inactive
  * trainer, so its edit form shows each current pick marked "(archived)", "(unpublished)" or "(inactive)".
+ *
+ * User directory (GET/POST /api/users, GET/PUT /api/users/:id, PATCH …/deactivate, POST …/resend-invite):
+ * - 60 seed users: 3 Super Admins, 8 trainers, 49 students (year, branch, gender). Includes inactive, locked and
+ *   first-login users, and every invite status (PENDING, SENT, FAILED, null = not sent yet). 7 invites are FAILED.
+ * - Search (q, name or email), role, is_active, is_locked, email_status (PENDING|SENT|FAILED|NONE), page, limit (max 100).
+ *   Returns { items, total, page, limit }, sorted by name.
+ * - Duplicate email → 409 USER_EMAIL_EXISTS; duplicate phone → 409 USER_PHONE_EXISTS; deactivating yourself →
+ *   403 CANNOT_DEACTIVATE_SELF; changing your own role → 403; resend to an inactive user → 409 USER_INACTIVE.
+ * - New users start PENDING and become SENT about 4 seconds later (FAILED if the email contains "fail" or "invalid").
+ * - Resend: an email containing "invalid" stays FAILED (Rohit Verma); any other active user becomes SENT (Kavita Joshi).
+ * - Deactivating Ravi (trainer@edunet.org) or Priya (student@edunet.org) also blocks their demo login.
+ *
+ * Student CSV import (POST /api/batches/:id/import-students, multipart field `file`):
+ * - Required columns: full_name,email,phone,year,branch,gender. Row numbers are file lines (the header is row 1).
+ * - Each row is checked for missing fields, a valid email and Indian mobile, year 1–4, a known branch,
+ *   gender Female|Male|Other, and the batch's program eligibility (years, branches, gender).
+ * - DUPLICATE (counted in `duplicates`, not `rejected`): email or phone already in this batch, already used by
+ *   another user, or the same as an earlier imported row in the file.
+ * - Imported students join the batch (student count goes up) and the user directory. Their invite is PENDING,
+ *   then SENT; an email containing "fail" makes it FAILED.
+ * - Errors: missing columns → 400 CSV_MISSING_COLUMNS (details.missing); empty or header only → 400 CSV_EMPTY;
+ *   closed batch → 409 BATCH_CLOSED.
+ * - Test switches by file name: server-error.csv → 500; weird.csv → 200 with an unexpected shape;
+ *   a name containing "legacy" → the older { errors: [{ row, email, reason }] } shape with no duplicates;
+ *   "with-url" → adds error_csv_url (GET …/import-errors/:token, CSV, needs the admin token);
+ *   "broken-url" → an error_csv_url that returns 404.
+ * - S4F-2026-001 already has Priya and 10 seed students, so their emails come back as "Already in this batch".
  */
 
 const ADMIN_AUTH = "Bearer mock-token-1";
@@ -86,11 +117,67 @@ const linkedRecords = new Map<number, string>([[5, "This program has 2 linked an
 /** Modules students have started — they can't be deleted. */
 const modulesWithProgress = new Set([12]);
 
-const trainers: Trainer[] = [
-  { id: 2, full_name: "Ravi Trainer", email: "trainer@edunet.org", is_active: true },
-  { id: 10, full_name: "Meera Iyer", email: "meera.iyer@edunet.org", is_active: true },
-  { id: 11, full_name: "Arjun Patel", email: "arjun.patel@edunet.org", is_active: false },
+// ---------- Users (ELAM-138) ----------
+type MockUser = User & { id: number };
+const base = { is_active: true, is_locked: false, is_first_login: false, email_status: "SENT" as EmailStatus | null, year: null, branch: null, gender: null };
+const staff = (id: number, full_name: string, email: string, phone: string, role: Role, extra: Partial<MockUser> = {}): MockUser =>
+  ({ ...base, id, full_name, email, phone, role, created_at: "2025-06-01T09:00:00Z", ...extra });
+
+const FIRST = ["Aarav", "Ananya", "Rohan", "Isha", "Kabir", "Diya", "Vivaan", "Sneha", "Aditya", "Meghna", "Arjun", "Pooja", "Siddharth", "Nisha", "Harsh", "Tanvi", "Yash", "Riya", "Karan", "Simran", "Nikhil", "Aditi", "Manav", "Shreya"];
+const LAST = ["Sharma", "Iyer", "Patil", "Reddy", "Gupta", "Nair", "Kulkarni", "Singh", "Das", "Menon", "Joshi", "Khan"];
+const GENDER_CYCLE: Gender[] = ["MALE", "FEMALE"];
+
+const users: MockUser[] = [
+  staff(1, "Asha Admin", "admin@edunet.org", "9800000001", "SUPER_ADMIN"),
+  staff(4, "Neha Kapoor", "neha.kapoor@edunet.org", "9800000004", "SUPER_ADMIN"),
+  staff(5, "Vikram Rao", "vikram.rao@edunet.org", "9800000005", "SUPER_ADMIN", { is_locked: true }),
+  staff(2, "Ravi Trainer", "trainer@edunet.org", "9800000002", "TRAINER", { is_first_login: true }),
+  staff(10, "Meera Iyer", "meera.iyer@edunet.org", "9800000010", "TRAINER"),
+  staff(11, "Arjun Patel", "arjun.patel@edunet.org", "9800000011", "TRAINER", { is_active: false }),
+  staff(12, "Kavita Joshi", "kavita.joshi@edunet.org", "9800000012", "TRAINER", { email_status: "FAILED", is_first_login: true }),
+  staff(13, "Sanjay Menon", "sanjay.menon@edunet.org", "9800000013", "TRAINER", { email_status: "PENDING", is_first_login: true }),
+  staff(14, "Farhan Qureshi", "farhan.qureshi@edunet.org", "9800000014", "TRAINER", { email_status: null, is_first_login: true }),
+  staff(15, "Deepa Nair", "deepa.nair@edunet.org", "9800000015", "TRAINER", { is_locked: true }),
+  staff(16, "Rohit Verma", "rohit.verma@invalid-domain.example", "9800000016", "TRAINER", { email_status: "FAILED", is_first_login: true }),
+  staff(3, "Priya Student", "student@edunet.org", "9800000003", "STUDENT", { year: 3, branch: "Computer Science", gender: "FEMALE" }),
+  ...Array.from({ length: 48 }, (_, i): MockUser => {
+    const first = FIRST[i % FIRST.length];
+    const last = LAST[(i * 7 + Math.floor(i / FIRST.length)) % LAST.length]; // unique first + last pairs
+    return {
+      id: 100 + i,
+      full_name: `${first} ${last}`,
+      email: `${first}.${last}${i + 1}@students.example.in`.toLowerCase(),
+      phone: `9${String((i + 1) * 104_729).padStart(9, "0")}`,
+      role: "STUDENT",
+      is_active: i % 9 !== 4,
+      is_locked: i % 11 === 5,
+      is_first_login: i % 3 === 0,
+      email_status: i % 10 === 7 ? "FAILED" : i % 6 === 2 ? "PENDING" : i % 13 === 3 ? null : "SENT",
+      year: (i % 4) + 1,
+      branch: ALL_BRANCHES[i % ALL_BRANCHES.length],
+      gender: i % 7 === 0 ? "OTHER" : GENDER_CYCLE[i % 2],
+      created_at: new Date(Date.UTC(2025, 6 + (i % 12), 1 + (i % 27), 10)).toISOString(),
+    };
+  }),
 ];
+
+/** Students enrolled in each batch (by batch id). Only S4F-2026-001 has named students in the seed. */
+const enrolled = new Map<string, Set<number>>([["101", new Set([3, ...Array.from({ length: 10 }, (_, i) => 100 + i)])]]);
+const enrolledIn = (batchId: unknown) => {
+  const key = String(batchId);
+  if (!enrolled.has(key)) enrolled.set(key, new Set());
+  return enrolled.get(key)!;
+};
+const isTrainer = (id: unknown) => users.find((u) => same(u.id, id) && u.role === "TRAINER");
+const requesterId = (r: Request) => r.headers.get("Authorization")?.replace("Bearer mock-token-", "");
+const failsInvite = (email: string) => /fail|invalid/i.test(email);
+
+/** New invites start PENDING and are "delivered" a few seconds later, unless the address is a test failure. */
+function sendInvite(u: MockUser, failWhen: (email: string) => boolean) {
+  if (failWhen(u.email)) { u.email_status = "FAILED"; return; }
+  u.email_status = "PENDING";
+  setTimeout(() => { if (u.email_status === "PENDING") u.email_status = "SENT"; }, 4000);
+}
 
 const batches: MockBatch[] = [
   { id: 101, batch_code: "S4F-2026-001", program_id: 1, institution_id: 1, course_id: 1, trainer_id: 2, start_date: "2026-01-12", end_date: "2026-04-30", status: "ACTIVE", student_count: 42, certificates_generating: false },
@@ -132,7 +219,7 @@ const batchOut = (b: MockBatch): Batch => ({
   program_id: b.program_id, program_name: byId(programs, b.program_id)?.name ?? "—",
   institution_id: b.institution_id, institution_name: byId(institutions, b.institution_id)?.name ?? "—",
   course_id: b.course_id, course_title: byId(courses, b.course_id)?.title ?? "—",
-  trainer_id: b.trainer_id, trainer_name: trainers.find((t) => same(t.id, b.trainer_id))?.full_name ?? "—",
+  trainer_id: b.trainer_id, trainer_name: isTrainer(b.trainer_id)?.full_name ?? "—",
 });
 
 /** ELAM-6 rules shared by programs and institutions. */
@@ -195,6 +282,125 @@ async function readModule(request: Request): Promise<ModuleBody> {
   };
 }
 const renumber = (c: MockCourse) => c.modules.forEach((m, i) => { m.sequence_order = i + 1; });
+
+// ---------- Student CSV import (ELAM-136) ----------
+const REQUIRED_COLUMNS = ["full_name", "email", "phone", "year", "branch", "gender"];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Error files behind the mock error_csv_url, by token. */
+const errorFiles = new Map<string, string>();
+
+/** Minimal CSV reader: commas, quoted cells with "" escapes, CRLF or LF line ends. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+const csvCell = (v: string | number) => (/[",\r\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+
+async function importStudents(request: Request, params: PathParams) {
+  const batch = byId(batches, params.id);
+  if (!batch) return notFound("batch");
+  const file = (await request.formData()).get("file");
+  if (!(file instanceof File)) return fail(400, "VALIDATION_ERROR", "Attach a CSV file in the “file” field.");
+  await delay(700); // long enough to see "Uploading and checking…"
+  if (file.name === "server-error.csv") return fail(500, "INTERNAL_ERROR", "Something went wrong on the server.");
+  if (batch.status === "CLOSED") return fail(409, "BATCH_CLOSED", "This batch is closed, so students can't be added to it.");
+  if (file.name === "weird.csv") return ok({ status: "queued", job: { id: "imp-1" } });
+
+  const table = parseCsv((await file.text()).replace(/^\uFEFF/, "")).filter((r) => r.some((c) => c.trim() !== ""));
+  if (table.length === 0) return fail(400, "CSV_EMPTY", "The file is empty.");
+  const header = table[0].map((h) => h.trim().toLowerCase());
+  const missing = REQUIRED_COLUMNS.filter((c) => !header.includes(c));
+  if (missing.length) return fail(400, "CSV_MISSING_COLUMNS", `The file is missing these columns: ${missing.join(", ")}.`, { missing });
+  if (table.length === 1) return fail(400, "CSV_EMPTY", "The file has a header row but no students.");
+
+  const program = byId(programs, batch.program_id)!;
+  const inBatch = enrolledIn(batch.id);
+  const seenEmail = new Map<string, number>();
+  const seenPhone = new Map<string, number>();
+  const rows: ImportRow[] = [];
+
+  table.slice(1).forEach((cells, i) => {
+    const row = i + 2; // file line; the header is row 1
+    const get = (c: string) => (cells[header.indexOf(c)] ?? "").trim();
+    const [full_name, email, phone, yearRaw, branchRaw, genderRaw] = REQUIRED_COLUMNS.map(get);
+    const errors: string[] = [];
+    if (!full_name) errors.push("Full name is missing");
+    if (!email) errors.push("Email is missing");
+    else if (!EMAIL_RE.test(email)) errors.push("Email isn't valid");
+    if (!phone) errors.push("Phone is missing");
+    else if (!/^[6-9]\d{9}$/.test(phone)) errors.push("Phone must be a 10-digit mobile number starting with 6–9");
+    const year = Number(yearRaw);
+    if (!yearRaw) errors.push("Year is missing");
+    else if (!/^[1-4]$/.test(yearRaw)) errors.push("Year must be 1, 2, 3 or 4");
+    else if (!program.eligibility_years.includes(year)) errors.push(`Year ${year} isn't eligible for this program (allowed: ${program.eligibility_years.join(", ")})`);
+    const branch = ALL_BRANCHES.find((b) => b.toLowerCase() === branchRaw.toLowerCase());
+    if (!branchRaw) errors.push("Branch is missing");
+    else if (!branch) errors.push(`"${branchRaw}" isn't a recognised branch`);
+    else if (!program.eligibility_branches.includes(branch)) errors.push(`${branch} isn't eligible for this program`);
+    const gender = (["FEMALE", "MALE", "OTHER"] as Gender[]).find((g) => g === genderRaw.toUpperCase());
+    if (!genderRaw) errors.push("Gender is missing");
+    else if (!gender) errors.push("Gender must be Female, Male or Other");
+    else if (program.eligibility_gender !== "ANY" && gender !== program.eligibility_gender) {
+      errors.push(`This program is open to ${program.eligibility_gender === "FEMALE" ? "female" : "male"} students only`);
+    }
+    if (errors.length) { rows.push({ row, email, full_name, status: "REJECTED", errors }); return; }
+
+    const e = email.toLowerCase();
+    const dup: string[] = [];
+    const byEmail = users.find((u) => u.email.toLowerCase() === e);
+    const byPhone = users.find((u) => u.phone === phone);
+    if (seenEmail.has(e)) dup.push(`Same email as row ${seenEmail.get(e)} in this file`);
+    else if (byEmail) dup.push(inBatch.has(byEmail.id) ? "Email is already in this batch" : "Email already belongs to another LMS user");
+    if (seenPhone.has(phone)) dup.push(`Same phone as row ${seenPhone.get(phone)} in this file`);
+    else if (byPhone) dup.push(inBatch.has(byPhone.id) ? "Phone is already in this batch" : "Phone already belongs to another LMS user");
+    if (dup.length) { rows.push({ row, email, full_name, status: "DUPLICATE", errors: dup }); return; }
+
+    const u: MockUser = { ...base, id: newId(), full_name, email, phone, role: "STUDENT", is_first_login: true, year, branch: branch!, gender: gender!, created_at: now() };
+    users.push(u);
+    sendInvite(u, (x) => /fail/i.test(x));
+    inBatch.add(u.id);
+    seenEmail.set(e, row);
+    seenPhone.set(phone, row);
+    rows.push({ row, email, full_name, status: "IMPORTED", errors: [] });
+  });
+
+  const imported = rows.filter((r) => r.status === "IMPORTED").length;
+  const rejected = rows.filter((r) => r.status === "REJECTED").length;
+  const duplicates = rows.filter((r) => r.status === "DUPLICATE").length;
+  batch.student_count += imported;
+  const failedRows = rows.filter((r) => r.status !== "IMPORTED");
+
+  if (/legacy/i.test(file.name)) {
+    return ok({ total_rows: rows.length, imported, rejected: rejected + duplicates, errors: failedRows.map((r) => ({ row: r.row, email: r.email, reason: r.errors.join("; ") })) });
+  }
+  let error_csv_url: string | undefined;
+  if (/with-url|broken-url/i.test(file.name) && failedRows.length) {
+    const token = `err-${newId()}`;
+    if (/with-url/i.test(file.name)) {
+      errorFiles.set(token, ["row,email,full_name,reason", ...failedRows.map((r) => [r.row, r.email, r.full_name ?? "", r.errors.join("; ")].map(csvCell).join(","))].join("\r\n") + "\r\n");
+    }
+    error_csv_url = `/api/batches/${batch.id}/import-errors/${token}`;
+  }
+  return ok({ total_rows: rows.length, imported, rejected, duplicates, rows, ...(error_csv_url ? { error_csv_url } : {}) });
+}
 
 export const adminHandlers = [
   // ---------- Programs ----------
@@ -333,10 +539,90 @@ export const adminHandlers = [
     return ok(null);
   })),
 
-  // ---------- Trainers (assumed endpoint) ----------
+  // ---------- Users (ELAM-138, all assumed) ----------
   http.get("*/api/users", admin(({ request }) => {
-    const role = new URL(request.url).searchParams.get("role");
-    return role === "TRAINER" ? ok(trainers) : ok([]);
+    const sp = new URL(request.url).searchParams;
+    const q = sp.get("q")?.trim().toLowerCase();
+    const role = sp.get("role");
+    const activeF = sp.get("is_active");
+    const lockedF = sp.get("is_locked");
+    const invite = sp.get("email_status");
+    const limit = Math.min(100, Math.max(1, Number(sp.get("limit")) || 20));
+    const page = Math.max(1, Number(sp.get("page")) || 1);
+    const list = users
+      .filter((u) => !q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+      .filter((u) => !role || u.role === role)
+      .filter((u) => !activeF || String(u.is_active) === activeF)
+      .filter((u) => !lockedF || String(u.is_locked) === lockedF)
+      .filter((u) => !invite || (invite === "NONE" ? u.email_status === null : u.email_status === invite))
+      .sort((a, b) => a.full_name.localeCompare(b.full_name) || a.id - b.id);
+    return ok({ items: list.slice((page - 1) * limit, page * limit), total: list.length, page, limit });
+  })),
+  http.get("*/api/users/:id", admin(({ params }) => {
+    const u = byId(users, params.id);
+    return u ? ok(u) : notFound("user");
+  })),
+  ...(["post", "put"] as const).map((method) =>
+    http[method](method === "post" ? "*/api/users" : "*/api/users/:id", admin(async ({ request, params }) => {
+      const existing = method === "put" ? byId(users, params.id) : undefined;
+      if (method === "put" && !existing) return notFound("user");
+      const body = (await request.json()) as Record<string, unknown>;
+      const text = (k: string) => (typeof body[k] === "string" ? (body[k] as string).trim() : "");
+      const role = text("role") as Role;
+      const fields: Record<string, string> = {};
+      if (!text("full_name")) fields.full_name = "Enter the full name";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text("email"))) fields.email = "Enter a valid email";
+      if (!/^[6-9]\d{9}$/.test(text("phone"))) fields.phone = "Enter a 10-digit mobile number starting with 6–9";
+      if (!["SUPER_ADMIN", "TRAINER", "STUDENT"].includes(role)) fields.role = "Pick a role";
+      if (role === "STUDENT") {
+        if (![1, 2, 3, 4].includes(Number(body.year))) fields.year = "Pick a year";
+        if (!ALL_BRANCHES.includes(text("branch"))) fields.branch = "Pick a branch";
+        if (!["FEMALE", "MALE", "OTHER"].includes(text("gender"))) fields.gender = "Pick a gender";
+      }
+      if (Object.keys(fields).length) return fail(400, "VALIDATION_ERROR", "Some fields need fixing.", { fields });
+      const email = text("email");
+      const others = users.filter((u) => u !== existing);
+      if (others.some((u) => u.email.toLowerCase() === email.toLowerCase())) return fail(409, "USER_EMAIL_EXISTS", "A user with this email already exists.", { field: "email" });
+      if (others.some((u) => u.phone === text("phone"))) return fail(409, "USER_PHONE_EXISTS", "A user with this mobile number already exists.", { field: "phone" });
+      if (existing && same(existing.id, requesterId(request)) && role !== existing.role) return fail(403, "FORBIDDEN", "You can't change your own role.");
+      const student = role === "STUDENT";
+      const values = {
+        full_name: text("full_name"), email, phone: text("phone"), role,
+        year: student ? Number(body.year) : null, branch: student ? text("branch") : null, gender: student ? (text("gender") as Gender) : null,
+      };
+      if (existing) {
+        Object.assign(existing, values); // protected fields never change here
+        return ok(existing);
+      }
+      const u: MockUser = { ...base, ...values, id: newId(), is_first_login: true, email_status: "PENDING", created_at: now() };
+      users.push(u);
+      sendInvite(u, failsInvite);
+      return ok(u, 201);
+    })),
+  ),
+  http.patch("*/api/users/:id/deactivate", admin(({ request, params }) => {
+    const u = byId(users, params.id);
+    if (!u) return notFound("user");
+    if (same(u.id, requesterId(request))) return fail(403, "CANNOT_DEACTIVATE_SELF", "You can't deactivate your own account.");
+    if (!u.is_active) return fail(409, "USER_INACTIVE", "This user is already inactive.");
+    u.is_active = false;
+    deactivatedEmails.add(u.email.toLowerCase());
+    return ok(u);
+  })),
+  http.post("*/api/users/:id/resend-invite", admin(({ params }) => {
+    const u = byId(users, params.id);
+    if (!u) return notFound("user");
+    if (!u.is_active) return fail(409, "USER_INACTIVE", "Inactive users can't be sent an invite.");
+    u.is_first_login = true; // a new temporary password replaces the old one
+    u.email_status = /invalid/i.test(u.email) ? "FAILED" : "SENT";
+    return ok(u);
+  })),
+
+  // ---------- Student CSV import (ELAM-136, assumed) ----------
+  http.post("*/api/batches/:id/import-students", admin(async ({ request, params }) => importStudents(request, params))),
+  http.get("*/api/batches/:id/import-errors/:token", admin(({ params }) => {
+    const csv = errorFiles.get(String(params.token));
+    return csv === undefined ? notFound("error file") : new HttpResponse(csv, { headers: { "Content-Type": "text/csv; charset=utf-8" } });
   })),
 
   // ---------- Batches ----------
@@ -353,7 +639,7 @@ export const adminHandlers = [
       const program = byId(programs, body.program_id);
       const institution = byId(institutions, body.institution_id);
       const course = byId(courses, body.course_id);
-      const trainer = trainers.find((t) => same(t.id, body.trainer_id));
+      const trainer = isTrainer(body.trainer_id);
       if (!program || !institution || !course || !trainer) return fail(400, "VALIDATION_ERROR", "Pick a program, institution, course and trainer.");
       if (!body.start_date || !body.end_date || body.end_date <= body.start_date) return fail(400, "VALIDATION_ERROR", "The end date must be after the start date.");
       // Keeping a batch's existing link is allowed even if that record was archived later.

@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import type { AuthUser } from "@/types/auth";
+import { deactivatedEmails } from "./sharedState";
 
 /**
  * In-browser mock of the auth endpoints so the frontend can run before the
@@ -12,6 +13,8 @@ import type { AuthUser } from "@/types/auth";
  * Pick the matching "Sign in as" role, or login returns 403 AUTH_ROLE_MISMATCH (assumed code).
  * Reset links: /reset-password?token=demo works (any account); token=expired → RESET_TOKEN_EXPIRED;
  * any other token → RESET_TOKEN_INVALID (both codes assumed).
+ * Deactivating Ravi or Priya in the user directory (/admin/users) makes their login return AUTH_ACCOUNT_INACTIVE.
+ * Otherwise login data and directory data are separate in mock mode.
  */
 interface MockUser extends AuthUser { password: string; failed_attempts: number; is_locked: boolean; is_active: boolean; }
 
@@ -35,7 +38,8 @@ export const handlers = [
     const { role, email, password } = (await request.json()) as { role?: string; email: string; password: string };
     const user = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
     if (!user) return fail(401, "AUTH_INVALID_CREDENTIALS", "Incorrect email or password.");
-    if (!user.is_active) return fail(403, "AUTH_ACCOUNT_INACTIVE", "This account has been deactivated.");
+    // Also inactive when a Super Admin deactivated it in the user directory (see sharedState.ts).
+    if (!user.is_active || deactivatedEmails.has(user.email.toLowerCase())) return fail(403, "AUTH_ACCOUNT_INACTIVE", "This account has been deactivated.");
     if (user.is_locked) return fail(423, "AUTH_ACCOUNT_LOCKED", "Account locked after 5 failed attempts.");
     if (user.password !== password) {
       user.failed_attempts += 1;

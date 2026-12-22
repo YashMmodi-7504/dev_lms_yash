@@ -36,6 +36,15 @@ export const ErrorCode = {
   MODULE_HAS_PROGRESS: "MODULE_HAS_PROGRESS", // assumed name — confirm
   // Batches — ELAM-13
   BATCH_HAS_RECORDS: "BATCH_HAS_RECORDS", // assumed name — confirm
+  // Student CSV import — ELAM-136
+  CSV_MISSING_COLUMNS: "CSV_MISSING_COLUMNS", // 400, assumed name — confirm (details.missing)
+  CSV_EMPTY: "CSV_EMPTY", // 400, empty file or header only — assumed name
+  BATCH_CLOSED: "BATCH_CLOSED", // 409, import into a closed batch — assumed name
+  // Users — ELAM-138
+  USER_EMAIL_EXISTS: "USER_EMAIL_EXISTS", // 409, assumed name — confirm
+  USER_PHONE_EXISTS: "USER_PHONE_EXISTS", // 409, assumed name — confirm
+  USER_INACTIVE: "USER_INACTIVE", // 409, resend invite to an inactive user — assumed name
+  CANNOT_DEACTIVATE_SELF: "CANNOT_DEACTIVATE_SELF", // 403, assumed name
 } as const;
 
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode];

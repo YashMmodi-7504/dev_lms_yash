@@ -106,7 +106,44 @@ Defined in `src/mocks/adminHandlers.ts`.
 | Batches **S4F-2026-001**, **AICTE-2025-004**, **S4F-2025-007**, **FDP-2024-001** | Delete | Refused: they have students and records |
 | Batch **FDP-2024-001** | Edit | Its current picks show as "(archived)" program and institution, "(unpublished)" course and "(inactive)" trainer, and it still saves |
 
-Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive).
+Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive), plus the trainers in the user directory below.
+
+### User directory seed (`/admin/users`)
+
+60 users: 3 Super Admins, 8 trainers and 49 students (students have year, branch and gender). Every invite status appears: Pending, Sent, Failed (7 users) and Not sent yet.
+
+| User | What to try | What happens |
+|---|---|---|
+| **Asha Admin** (you) | Deactivate; change your own role | Deactivate is disabled ("You can't deactivate your own account"); the role field is locked |
+| **Arjun Patel** (inactive trainer) | Deactivate or Resend invite | Both disabled for inactive users |
+| **Vikram Rao**, **Deepa Nair** | — | Locked badge |
+| **Kavita Joshi** (invite Failed) | Resend invite | Becomes Sent; the "invites failed" count drops by one |
+| **Rohit Verma** (invite Failed, `invalid` in the email) | Resend invite | Stays Failed; the dialog explains the email couldn't be delivered |
+| **Sanjay Menon** (Pending), **Farhan Qureshi** (Not sent yet) | Deactivate | Stays in the list as Inactive |
+| **Meera Iyer** | Create a user with `meera.iyer@edunet.org` | "A user with this email already exists" on the email field |
+| **Ravi Trainer**, **Priya Student** (demo logins) | Deactivate, then log out and sign in as them | Login shows "This account has been deactivated" |
+
+New users start with invite **Pending** and switch to **Sent** about 4 seconds later (refresh the list to see it). An email containing `fail` or `invalid` gets **Failed**. Apart from the deactivation link above, **login data and directory data are separate in mock mode**: edits in the directory don't change the demo logins.
+
+### Student CSV import test files
+
+Use the uploader on any active batch page, e.g. **S4F-2026-002** (`/admin/batches/104`, 0 students) or **S4F-2026-001** (`/admin/batches/101`, which already has Priya and 10 seed students). Columns: `full_name,email,phone,year,branch,gender`. The **Download template** button gives a ready file.
+
+| File | What happens |
+|---|---|
+| Valid rows | All imported; the batch's student count goes up; the students appear in the user directory |
+| Rows with a missing field, bad email or phone, year outside 1–4, an unknown branch, or gender not Female/Male/Other | Rejected, with a reason per row |
+| A year or branch the program doesn't allow; a Male or Other student in a female-only program (AICTE Green Skills) | Rejected as not eligible. Programs open to any gender accept Other |
+| An email or phone already in the batch, already used by another user, or repeated in the same file | Counted as **Duplicate** |
+| An email containing `fail` | Imported, but the invite shows Failed |
+| Only a header row, or an empty file | Request error "The file has no students" (400 `CSV_EMPTY`) |
+| Missing columns | Request error listing them (400 `CSV_MISSING_COLUMNS`) |
+| Any file on a closed batch (e.g. **AICTE-2025-004**) | The uploader is disabled; the server would answer 409 `BATCH_CLOSED` |
+| `server-error.csv` | 500, with Retry |
+| `weird.csv` | A reply in an unexpected shape, shown as "We couldn't read the server's reply" |
+| A name containing `legacy` | The older response shape (`errors` list, no `duplicates`) |
+| A name containing `with-url` | The response includes `error_csv_url`; **Download rejected and duplicate rows** fetches it from the mock server with your login token |
+| A name containing `broken-url` | `error_csv_url` returns 404, so the download shows an error toast |
 
 ## Jira ticket status
 
@@ -125,6 +162,8 @@ All rows: frontend built against the mock API. They still need checking against 
 | ELAM-10 Institutions | ELAM-41, 42, 116, 117 | List, create and edit, archive, reactivate, delete; reactivate offer for an archived code | `src/pages/admin/institutions/` | Frontend done (mock API) |
 | ELAM-12 Courses | ELAM-45, 46, 127–130 | Course list, course builder, PDF or video-link modules, reorder, publish, delete with guards | `src/pages/admin/courses/` | Frontend done (mock API) |
 | ELAM-14 Batches | ELAM-49, 50, 134, 135 | Batch list with search, status and program filters, create and edit (archived/unpublished/inactive picks excluded for new choices), detail page, delete with guards | `src/pages/admin/batches/` | Frontend done (mock API) |
+| ELAM-137 T15 Student CSV Import UI | ELAM-148–155 | Uploader card on the batch page: drop zone, Choose / Replace / Remove, .csv up to 5 MB, template download; one multipart upload; summary cards and overall status; row results with All / Not imported / Imported tabs and Show more; a CSV of the rejected and duplicate rows (server link or built in the browser); request errors with Retry kept apart from row errors | `src/pages/admin/batches/StudentCsvUploader.tsx`, `src/api/users.ts` | Frontend done (mock API) |
+| ELAM-139 T17 User Directory & Invitation UI | ELAM-164–171, 174, 175 | `/admin/users`: server-side search (300 ms), role / status / lock / invite filters, paging with page size, all kept in the URL; details; create and edit (student fields only for students, protected fields not editable); deactivate; resend invite; invite badges and an "invites failed" chip | `src/pages/admin/users/`, `src/api/users.ts` | Frontend done (mock API) |
 
 **Renumbering note:** the Jira tickets were renumbered on 21 Dec 2026. Old ELAM-33 → ELAM-100, ELAM-36 → ELAM-101, ELAM-38 → ELAM-102 (forgot) and ELAM-103 (reset). Numbers ELAM-40 to ELAM-50 now belong to different (backend) subtasks, so don't read old references to them as these screens.
 
@@ -143,8 +182,9 @@ From `src/routes/router.tsx`. Unbuilt screens show a friendly "Coming soon" card
 | `/admin/programs` | Super Admin | Built |
 | `/admin/institutions` | Super Admin | Built |
 | `/admin/courses`, `/admin/courses/:id` | Super Admin | Built |
-| `/admin/batches`, `/admin/batches/:id` | Super Admin | Built (student CSV import not included) |
-| `/admin/users`, `/admin/reports` | Super Admin | Coming soon |
+| `/admin/batches`, `/admin/batches/:id` | Super Admin | Built (the detail page includes student CSV import) |
+| `/admin/users` | Super Admin | Built (`?q=&role=&is_active=&is_locked=&email_status=&page=&limit=&user=`) |
+| `/admin/reports` | Super Admin | Coming soon |
 | `/trainer` and `/trainer/batches/:id/attendance`, `/questions`, `/tests`, `/project`, `/projects`, plus `/trainer/tests/:id/results` | Trainer | Coming soon |
 | `/student` and `/student/batches/:id/learn`, `/project`, plus `/student/tests/:id/take` | Student | Coming soon |
 | `/403` | Everyone | Built (no access) |
@@ -154,21 +194,21 @@ From `src/routes/router.tsx`. Unbuilt screens show a friendly "Coming soon" card
 
 ```
 src/
-├── api/          HTTP client, ApiError, error codes, auth and admin API hooks
+├── api/          HTTP client, ApiError, error codes, auth, admin and users API hooks
 ├── auth/         Auth context, token storage, role → dashboard helpers
 ├── components/
 │   ├── admin/    Shared admin pieces: confirm dialog, form dialog, row actions, status badge and filter
 │   ├── layout/   App shell, auth layout, Back button, phone menu, page header, nav config
 │   └── ui/       shadcn-style building blocks (button, input, password input, dialog, table, …)
-├── lib/          Lifecycle error explanations, password policy, option lists, helpers
-├── mocks/        MSW fake API: auth (handlers.ts) and Super Admin (adminHandlers.ts)
+├── lib/          Lifecycle error explanations, password policy, option lists, file download helpers
+├── mocks/        MSW fake API: auth (handlers.ts), Super Admin (adminHandlers.ts), shared mock state
 ├── pages/
-│   ├── admin/    Programs, institutions, courses, batches
+│   ├── admin/    Programs, institutions, courses, batches (with CSV import), users
 │   ├── auth/     Login, change, forgot and reset password
 │   ├── public/   Home page
 │   └── …         403, 404, "Coming soon" placeholder, shared error-page actions
 ├── routes/       Router and route guards
-└── types/        API, auth and admin types
+└── types/        API, auth, admin and users types
 ```
 
 ## How things work
@@ -219,7 +259,9 @@ This is a summary. **The full contract is in [`docs/API_CONTRACT.md`](docs/API_C
 | List endpoints | `GET /api/programs`, `/institutions`, `/courses`, `/batches` (full lists; filtering happens in the browser) |
 | Courses | `PUT` and `DELETE /api/courses/:id` |
 | Modules | `PUT` and `DELETE /api/courses/:id/modules/:moduleId`; reorder `PATCH /api/courses/:id/modules/order` with `{ module_ids }`, which returns 400 and is rolled back in the UI if a listed module no longer exists |
-| Trainers | `GET /api/users?role=TRAINER` returning `{ id, full_name, email, is_active }`, inactive trainers included |
+| Trainers (batch form) | `GET /api/users?role=TRAINER&is_active=true&limit=100`, paged `{ items, total, page, limit }` or a plain array. A batch's current inactive trainer is added back from the batch itself |
+| Users | `GET /api/users` with `q, role, is_active, is_locked, email_status (PENDING / SENT / FAILED / NONE), page, limit`; `GET`, `PUT /api/users/:id`; `POST /api/users`; `PATCH /api/users/:id/deactivate`; `POST /api/users/:id/resend-invite`. Codes `USER_EMAIL_EXISTS`, `USER_PHONE_EXISTS`, `USER_INACTIVE`, `CANNOT_DEACTIVATE_SELF` |
+| CSV import | `POST /api/batches/:id/import-students` (multipart `file`), **5 MB** limit, response `{ total_rows, imported, rejected, duplicates?, rows?, errors?, error_csv_url? }` (`rows` or the older `errors`). Codes `CSV_MISSING_COLUMNS`, `CSV_EMPTY`, `BATCH_CLOSED` |
 | Limits and fields | PDF up to **25 MB**; video links must be a full `http://` or `https://` link; `trainer_messaging_enabled` on programs (new programs send `true`); certificate template ids `cert-standard`, `cert-merit`, `cert-cobranded` are placeholders |
 | Password policy | at least 8 characters, with uppercase, lowercase and a number (`src/lib/passwordPolicy.ts`) |
 | Error-code names | every code marked "assumed" in `src/api/errorCodes.ts`, plus `COURSE_HAS_NO_MODULES` (publish with 0 modules) and `DUPLICATE_INSTITUTION_CODE`, which the mock returns |
@@ -231,10 +273,18 @@ This is a summary. **The full contract is in [`docs/API_CONTRACT.md`](docs/API_C
 4. Can an edited batch keep a course that is now unpublished, or a trainer who is now inactive?
 5. Are duplicate course titles refused, and with what code?
 
+**Questions from the CSV import and user directory work** (full list in the contract, §8):
+1. The exact import response shape: do `duplicates` and per-row `rows` exist, and are duplicates counted inside `rejected`?
+2. The CSV size limit (the frontend assumes 5 MB).
+3. Does `error_csv_url` need the login token, is it relative to `/api`, and does it expire?
+4. The `/users` paging and filter parameter names and response shape.
+5. The create and edit body, and whether a role can be changed after creation.
+6. Can a Super Admin be created or deactivated from this screen?
+7. Does creating a user send the invite automatically?
+8. Is gender "Other" accepted, and how do gender-restricted programs treat it?
+
 ## Not in scope right now
 
-- **Student CSV import** for batches: no ticket at the moment.
-- **User directory and resend invite** (`/admin/users`): no ticket at the moment.
 - **Trainer and Student screens**: later epics. Their routes exist and show "Coming soon".
 
 ## Team

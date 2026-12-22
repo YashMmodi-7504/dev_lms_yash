@@ -1,8 +1,8 @@
 # Edunet Unified LMS: API contract expected by the frontend
 
-> Generated from the frontend code on 21 Dec 2026. If the backend needs a different shape, tell Yash and the frontend will adapt.
+> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138). If the backend needs a different shape, tell Yash and the frontend will adapt.
 
-This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth) and Epic 2 (Super Admin: programs, institutions, courses, batches).
+This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth) and Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory).
 
 **Sources (read these if anything here is unclear):**
 
@@ -11,6 +11,7 @@ This document lists every endpoint the frontend calls today, what it sends, what
 | HTTP client, envelopes, auth headers | `src/api/client.ts`, `src/types/api.ts` |
 | Auth calls | `src/api/auth.ts`, `src/types/auth.ts` |
 | Super Admin calls | `src/api/admin.ts`, `src/types/admin.ts` |
+| Users and CSV import calls | `src/api/users.ts`, `src/types/users.ts` |
 | Error code names | `src/api/errorCodes.ts` |
 | How refused deletes/archives are explained | `src/lib/lifecycle.ts` |
 | Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin) |
@@ -146,11 +147,29 @@ After login the frontend routes by `user.role`: `SUPER_ADMIN` → `/admin`, `TRA
 | `PUT /api/batches/:id` | Edit batch, ELAM-134 | Super Admin | `BatchInput` (never `batch_code`) | `Batch` (same `batch_code`) | same as create, but keeping the batch's **existing** archived program/institution is allowed; 404 | Named in Jira |
 | `DELETE /api/batches/:id` | Delete batch, ELAM-135 | Super Admin | none | `null` | 409 `BATCH_HAS_RECORDS` (has students, attendance or results); 404 | Named in Jira |
 
-### 2.6 Users / trainers
+### 2.6 Users: ELAM-139 (API ELAM-138)
+
+Every row here is **Assumed by frontend — please confirm**: the ticket names the screens, not the exact shapes.
 
 | Method and path | Used by | Who | Request | Success `data` | Errors | Status |
 |---|---|---|---|---|---|---|
-| `GET /api/users?role=TRAINER` | Trainer dropdown in the batch form, ELAM-50 / ELAM-134 | Super Admin | query `role=TRAINER` | `Trainer[]`, **including inactive trainers** (the UI hides them for new picks but needs them to label a batch's current trainer "(inactive)") | — | **Assumed (please confirm)** |
+| `GET /api/users` | User directory, ELAM-164–166 | Super Admin | query (all optional): `q` (name or email, contains, case-insensitive), `role` (`SUPER_ADMIN`/`TRAINER`/`STUDENT`), `is_active` (`true`/`false`), `is_locked` (`true`/`false`), `email_status` (`PENDING`/`SENT`/`FAILED`/`NONE` = not sent yet), `page` (from 1), `limit` (10, 20 or 50 from the directory; 100 for the trainer list) | `{ items: User[], total, page, limit }`. A plain `User[]` is also accepted and treated as one page | — | **Assumed by frontend — please confirm** |
+| `GET /api/users?role=TRAINER&is_active=true&limit=100` | Trainer dropdown in the batch form, ELAM-50 / ELAM-134 | Super Admin | as above | same paged shape (or a plain array); only `id`, `full_name`, `email`, `is_active` are read. When editing a batch whose trainer is now inactive, the UI adds that trainer back from the batch's own `trainer_id` / `trainer_name` | — | **Assumed by frontend — please confirm** |
+| `GET /api/users?email_status=FAILED&page=1&limit=1` | "N invites failed" chip | Super Admin | as above | only `total` is read | — | **Assumed by frontend — please confirm** |
+| `GET /api/users/:id` | Details view (ELAM-167) and edit pre-fill (ELAM-169) | Super Admin | none | `User` | 404 (shows "User not found") | **Assumed by frontend — please confirm** |
+| `POST /api/users` | Create user, ELAM-168 | Super Admin | `UserInput` (§3). `year`, `branch`, `gender` only when `role` is `STUDENT` | `User` (the new user; the UI expects `is_first_login: true` and an `email_status`) | 400 `VALIDATION_ERROR` with `details.fields: { <field>: message }` (shown on each field); 409 `USER_EMAIL_EXISTS` (shown on the email field, also when `details.field = "email"`); 409 `USER_PHONE_EXISTS` (phone field) | **Assumed by frontend — please confirm** |
+| `PUT /api/users/:id` | Edit user, ELAM-169 | Super Admin | `UserInput`; never sends `is_active`, `is_locked`, `is_first_login`, `email_status`, password or attempt fields | `User` | same as create; 403 when changing your own role (the UI also locks the field); 404 | **Assumed by frontend — please confirm** |
+| `PATCH /api/users/:id/deactivate` | Deactivate, ELAM-170 | Super Admin | none | `User` with `is_active: false` (the user stays in the list) | 403 `CANNOT_DEACTIVATE_SELF`; 409 `USER_INACTIVE` (already inactive); 403 `FORBIDDEN`; 404. The dialog shows `message` | **Assumed by frontend — please confirm** |
+| `POST /api/users/:id/resend-invite` | Resend invite, ELAM-174 | Super Admin | none | `User` (or at least `{ email_status }`). If `email_status` comes back `FAILED`, the dialog says the email couldn't be delivered | 409 `USER_INACTIVE`; 404 | **Assumed by frontend — please confirm** |
+
+### 2.7 Student CSV import: ELAM-137 (API ELAM-136)
+
+| Method and path | Used by | Who | Request | Success `data` | Errors | Status |
+|---|---|---|---|---|---|---|
+| `POST /api/batches/:id/import-students` | Uploader on the batch page, ELAM-148–154 | Super Admin | `multipart/form-data`, one field `file` (a `.csv`, up to **5 MB, assumed**). Columns `full_name,email,phone,year,branch,gender` | `ImportResult` (§3). Counts are shown exactly as sent | 400 `CSV_MISSING_COLUMNS` (`details.missing: string[]` is listed to the user); 400 `CSV_EMPTY` (empty or header only); 409 `BATCH_CLOSED`; 404; 5xx. All of these show an error box with Retry, never row results | Path named in Jira; **response shape and codes assumed — please confirm** |
+| `GET <error_csv_url>` | "Download rejected and duplicate rows", ELAM-153 | Super Admin | sent through the same client, so it carries `Authorization: Bearer <token>`. A URL starting with `/api/` is resolved against the API base; a full URL is used as is | **raw CSV body** (`text/csv`), not wrapped in `{ success, data }` | any failure shows a toast; the rest of the screen keeps working | **Assumed by frontend — please confirm** |
+
+If `error_csv_url` is absent, the browser builds the error file itself from the non-imported rows: `row,email,full_name,reason`. The file is saved as `<batch_code>-import-errors-<YYYYMMDD-HHmm>.csv`.
 
 ---
 
@@ -246,13 +265,56 @@ interface Batch {
 }
 // BatchInput = program_id, institution_id, course_id, trainer_id, start_date, end_date
 
-interface Trainer {      // item of GET /api/users?role=TRAINER; reads all
+interface Trainer {      // read from User items of GET /api/users?role=TRAINER&is_active=true
   id: Id;
   full_name: string;
   email: string;
   is_active: boolean;
 }
+
+// Assumed by frontend — please confirm (ELAM-138)
+interface User {         // reads all; NEVER include password, password_hash, temporary password or failed-attempt count
+  id: Id;
+  full_name: string;
+  email: string;
+  phone: string;
+  role: "SUPER_ADMIN" | "TRAINER" | "STUDENT";
+  is_active: boolean;
+  is_locked: boolean;
+  is_first_login: boolean;
+  email_status: "PENDING" | "SENT" | "FAILED" | null;   // null = no invite sent yet
+  year?: number | null;          // students only (1–4)
+  branch?: string | null;        // students only
+  gender?: "FEMALE" | "MALE" | "OTHER" | null;  // students only
+  created_at?: string | null;    // shown as "Added on" when present
+}
+
+interface UserInput {    // sends (POST and PUT /api/users)
+  full_name: string;
+  email: string;
+  phone: string;
+  role: "SUPER_ADMIN" | "TRAINER" | "STUDENT";
+  year?: number;                 // only when role = STUDENT
+  branch?: string;               // only when role = STUDENT
+  gender?: "FEMALE" | "MALE" | "OTHER";  // only when role = STUDENT
+}
+
+interface UserListPage { items: User[]; total: number; page: number; limit: number; }
+
+// Assumed by frontend — please confirm (ELAM-136). Either `rows` (preferred) or the older `errors`.
+interface ImportResponse {
+  total_rows: number;            // required
+  imported: number;              // required
+  rejected: number;              // required
+  duplicates?: number;           // optional; the Duplicates card shows only when sent
+  rows?: { row: number; email: string; full_name?: string;
+           status: "IMPORTED" | "REJECTED" | "DUPLICATE"; errors?: string[] }[];
+  errors?: { row: number; email: string; reason: string }[];   // older shape: non-imported rows only
+  error_csv_url?: string;
+}
 ```
+
+Anything that doesn't match `ImportResponse` (e.g. the three counts missing) is shown as "We couldn't read the server's reply", a request error, never as results. `row` is shown as sent; the mock uses the file line number (the header is row 1).
 
 The list screens show names, so please include `program_name`, `institution_name`, `course_title` and `trainer_name` in every `Batch` response. **Lifecycle fields (`status`, `archived_at`, `archived_by`) are never sent from forms;** the server sets them.
 
@@ -284,6 +346,12 @@ Please apply the same rules on the server; the frontend can't be the only check.
 | Module video link | a full `http://` or `https://` URL with a real host name (e.g. `https://www.youtube.com/watch?v=…`) |
 | Batch | program, institution, course, trainer, start date and end date all required; **end date must be after the start date** (the same day is refused) |
 | Batch options (UI filter) | new picks only from `ACTIVE` programs and institutions, `is_published` courses and `is_active` trainers |
+| User `full_name` | required, trimmed, up to 150 characters |
+| User `email` | required, valid email, up to 254 characters |
+| User `phone` | Indian mobile number: `^[6-9]\d{9}$` |
+| User `role` | required; `SUPER_ADMIN`, `TRAINER` or `STUDENT` |
+| User `year`, `branch`, `gender` | required **only** for students: year 1–4, branch from the fixed list in `src/lib/catalog.ts`, gender `FEMALE` / `MALE` / `OTHER`; left out of the body for other roles |
+| CSV file | name must end in `.csv`; up to **5 MB (assumed)**. An empty file is sent to the server, which should answer `CSV_EMPTY` |
 
 ---
 
@@ -352,6 +420,24 @@ The UI then offers "Reactivate <name>", which calls `PATCH /api/institutions/4/r
 - **Forgot password:** always 200, whether or not the email exists.
 
 ---
+
+### 5.8 Users (assumed — please confirm)
+
+- **Protected fields** are never edited from the directory: password, `is_locked`, `is_first_login`, `email_status`, `is_active` (only through Deactivate) and failed attempts.
+- **Deactivate** keeps the user and their records; the user stays in the list as Inactive. Deactivate and Resend invite are disabled for inactive users, and Deactivate is disabled on your own row.
+- **Resend invite** emails a new temporary password and the old one stops working. The UI refreshes the list afterwards and shows whatever `email_status` the server returns.
+- **Invite status** comes only from `email_status`; the frontend never guesses it.
+- **Changing your own role** is blocked in the UI.
+- **Search, filters and paging** are done by the server. Any search or filter change goes back to page 1.
+
+### 5.9 Student CSV import (assumed — please confirm)
+
+The mock applies these per-row rules, and the frontend shows whatever reasons the server sends:
+- missing fields; email format; Indian mobile; year 1–4; branch from the fixed list; gender Female / Male / Other;
+- the batch's **program eligibility**: year in `eligibility_years`, branch in `eligibility_branches`, and gender: a `FEMALE`-only program rejects `MALE` and `OTHER` ("This program is open to female students only"); `ANY` accepts `OTHER`;
+- **duplicates**, counted in `duplicates` and **not** in `rejected`: an email or phone already in this batch, already used by another user, or the same as an earlier imported row in the file.
+
+Imported students are created as `STUDENT` users with `is_first_login: true` and get the invite email. The batch's `student_count` goes up by `imported`, and the frontend refetches the batch after an import.
 
 ## 6. Examples
 
@@ -456,6 +542,49 @@ A video module sends `material_type=VIDEO_LINK` and `material_url=https://…` i
 
 ---
 
+### List users (assumed)
+
+```http
+GET /api/users?role=STUDENT&email_status=FAILED&page=1&limit=20
+```
+```json
+{ "success": true, "data": { "items": [ { "id": 107, "full_name": "Arjun Iyer", "email": "arjun.iyer8@students.example.in", "phone": "9000837832", "role": "STUDENT", "is_active": true, "is_locked": false, "is_first_login": false, "email_status": "FAILED", "year": 4, "branch": "Computer Science", "gender": "FEMALE", "created_at": "2026-02-08T10:00:00.000Z" } ], "total": 5, "page": 1, "limit": 20 } }
+```
+
+### Create user with a duplicate email (assumed)
+
+```http
+POST /api/users
+{ "full_name": "Copy Of Meera", "email": "meera.iyer@edunet.org", "phone": "9123777003", "role": "TRAINER" }
+```
+```json
+{ "success": false, "error_code": "USER_EMAIL_EXISTS", "message": "A user with this email already exists.", "details": { "field": "email" } }
+```
+
+### Import students: mixed result (assumed)
+
+```http
+POST /api/batches/101/import-students   (multipart, field "file")
+```
+```json
+{ "success": true, "data": {
+  "total_rows": 4, "imported": 1, "rejected": 2, "duplicates": 1,
+  "rows": [
+    { "row": 2, "email": "valid.one@example.com", "full_name": "Test Valid One", "status": "IMPORTED", "errors": [] },
+    { "row": 3, "email": "bad.phone@example.com", "full_name": "Bad Phone", "status": "REJECTED", "errors": ["Phone must be a 10-digit mobile number starting with 6–9"] },
+    { "row": 4, "email": "young.one@example.com", "full_name": "Young One", "status": "REJECTED", "errors": ["Year 1 isn't eligible for this program (allowed: 2, 3, 4)"] },
+    { "row": 5, "email": "student@edunet.org", "full_name": "Priya Again", "status": "DUPLICATE", "errors": ["Email is already in this batch"] }
+  ],
+  "error_csv_url": "/api/batches/101/import-errors/err-1042"
+} }
+```
+
+### Import students: missing columns (assumed)
+
+```json
+{ "success": false, "error_code": "CSV_MISSING_COLUMNS", "message": "The file is missing these columns: phone, gender.", "details": { "missing": ["phone", "gender"] } }
+```
+
 ## 7. Where the frontend code and the mock differ
 
 | Topic | Frontend code | Mock (`src/mocks/`) |
@@ -465,6 +594,9 @@ A video module sends `material_type=VIDEO_LINK` and `material_url=https://…` i
 | `attempts_left` | Not read; the `message` is shown | Sent in `details` on 401 |
 | `DUPLICATE_INSTITUTION_CODE`, `COURSE_HAS_NO_MODULES`, `INVALID_CURRENT_PASSWORD`, `VALIDATION_ERROR`, `FORBIDDEN`, `NOT_FOUND` | Not in `src/api/errorCodes.ts`; the UI shows the `message` (any 409 on institution create is treated as a duplicate code) | Returned by the mock |
 | Admin endpoints without a valid admin token | Would log the user out on 401 | Returns 403 `FORBIDDEN`, never 401 |
+| Login vs user directory | One backend user table | Separate lists. Only deactivation is linked: deactivating a demo login account (Ravi, Priya) makes its login return `AUTH_ACCOUNT_INACTIVE` |
+| Invite delivery | Shows `email_status` as sent | New users start `PENDING` and become `SENT` after about 4 s; emails containing `fail` / `invalid` become `FAILED` |
+| CSV test switches | — | File names `server-error.csv` (500), `weird.csv` (unexpected shape), `*legacy*` (older `errors` shape), `*with-url*` / `*broken-url*` (`error_csv_url` that works / 404s) |
 
 ---
 
@@ -492,8 +624,29 @@ A video module sends `material_type=VIDEO_LINK` and `material_url=https://…` i
 13. **PDF size limit:** the frontend uses 25 MB.
 14. **`trainer_messaging_enabled`:** does this field exist on programs? New programs send `true`.
 15. **Certificate template ids:** what are the real ids? `cert-standard`, `cert-merit` and `cert-cobranded` are placeholders.
-16. **Trainer list:** is it `GET /users?role=TRAINER`, returning `{ id, full_name, email, is_active }` including inactive trainers?
+16. **Trainer list:** the frontend now calls `GET /users?role=TRAINER&is_active=true&limit=100` (see Q28). Is 100 enough, or should the batch form search instead?
 17. **Password policy:** is it 8+ characters with an uppercase letter, a lowercase letter and a number?
 18. **Batch code prefix:** how is it chosen? The `Program` model has no prefix field.
-19. **Pagination and search:** the frontend loads full lists and filters in the browser. If lists will be paged, please share the query parameters and the response shape (e.g. `{ items, total }`).
+19. **Pagination and search:** programs, institutions, courses and batches are still loaded in full and filtered in the browser. `/users` is paged (see Q28). Should the other lists be paged the same way?
 20. **Session refresh:** the user is cached in `localStorage`. A `GET /auth/me` would let the app refresh it on reload.
+
+**Student CSV import (ELAM-136), all assumed by frontend — please confirm:**
+
+21. **Response shape:** is it `{ total_rows, imported, rejected, duplicates?, rows?, errors?, error_csv_url? }`? Do per-row `rows` (with `IMPORTED` / `REJECTED` / `DUPLICATE`) exist, or only the older `errors` list? Is `duplicates` a separate count, or are duplicates inside `rejected`? Is `row` the file line (header = 1) or the data row (first student = 1)?
+22. **Size and format limits:** is 5 MB right? Is there a maximum row count? Which encodings are accepted (UTF-8 with or without BOM)? Are column names case-insensitive, and are extra columns ignored?
+23. **`error_csv_url`:** does it need the `Authorization` header (the frontend sends it), is it relative to `/api` or absolute, and does it expire? Does it return a raw `text/csv` body?
+24. **Error codes:** are they `CSV_MISSING_COLUMNS` (with `details.missing`), `CSV_EMPTY` and 409 `BATCH_CLOSED`? What comes back for a non-CSV or oversized file?
+25. **Existing users:** should a student who already has an account (an email in the system but not in this batch) be enrolled instead of being counted as a duplicate?
+26. **Gender values:** are `Female` / `Male` / `Other` accepted (any case)? Does a female-only program reject `Other`, and does `ANY` accept it?
+27. **Invites:** is the invite email sent by the import itself, and is a failed send reported per row or only through `email_status`?
+
+**User directory (ELAM-138), all assumed by frontend — please confirm:**
+
+28. **`GET /users` paging and filters:** are the parameter names `q`, `role`, `is_active`, `is_locked`, `email_status`, `page`, `limit`? Is "not sent yet" filtered as `email_status=NONE`? Is the response `{ items, total, page, limit }`? What is the maximum `limit`, and what is the sort order?
+29. **Create and edit body:** is it `{ full_name, email, phone, role, year?, branch?, gender? }`? Are the student fields refused or ignored for other roles? Is phone required and unique for every role?
+30. **Role changes:** can a user's role be changed after creation (e.g. Trainer to Student)? What happens to a trainer's batches or a student's enrolments if it is?
+31. **Super Admins:** can a Super Admin be created, edited or deactivated from this screen? Is there a rule that at least one active Super Admin must remain?
+32. **Error codes:** `USER_EMAIL_EXISTS`, `USER_PHONE_EXISTS` (with `details.field`), `VALIDATION_ERROR` with `details.fields`, `USER_INACTIVE` (resend to an inactive user, or deactivating twice), `CANNOT_DEACTIVATE_SELF`. Are these the names and statuses?
+33. **Invites on create:** does `POST /users` send the invite automatically? What is `email_status` right after creation, `PENDING`?
+34. **Resend:** does it reset `is_first_login` to `true` and unlock a locked account? What does it return, and is a delivery failure a 200 with `email_status: FAILED` or an error status?
+35. **Reactivation:** is there a way to reactivate a deactivated user? The ticket doesn't mention one, so the UI has none.

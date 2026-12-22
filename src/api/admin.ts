@@ -2,13 +2,14 @@ import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/
 import { api } from "./client";
 import type {
   Batch, BatchInput, Course, CourseDetail, CourseInput, CourseModule, EntityId, Institution, InstitutionInput,
-  ModuleInput, Program, ProgramInput, Trainer,
+  ModuleInput, Program, ProgramInput,
 } from "@/types/admin";
 
 /**
  * Epic 2 (ELAM-2) API hooks. Endpoints from ELAM-90 (programs), ELAM-9 (institutions),
  * ELAM-11 (courses) and ELAM-13 (batches). Paths marked "assumed" aren't named in the tickets yet.
  * Every mutation invalidates the lists it affects, so screens refresh without a page reload.
+ * The trainer list for the batch form lives in api/users.ts (useTrainers).
  */
 
 const keys = {
@@ -18,7 +19,6 @@ const keys = {
   course: (id: EntityId) => ["course", String(id)] as const,
   batches: ["batches"] as const,
   batch: (id: EntityId) => ["batch", String(id)] as const,
-  trainers: ["trainers"] as const,
 };
 
 function useInvalidate() {
@@ -151,10 +151,6 @@ export function useReorderModules(courseId: EntityId) {
 export const useBatches = () => useQuery({ queryKey: keys.batches, queryFn: () => api.get<Batch[]>("/batches") });
 
 export const useBatch = (id: EntityId) => useQuery({ queryKey: keys.batch(id), queryFn: () => api.get<Batch>(`/batches/${id}`) });
-
-/** Assumed endpoint: GET /api/users?role=TRAINER. */
-export const useTrainers = () =>
-  useQuery({ queryKey: keys.trainers, queryFn: () => api.get<Trainer[]>("/users", { role: "TRAINER" }) });
 
 export function useSaveBatch() {
   const invalidate = useInvalidate();
