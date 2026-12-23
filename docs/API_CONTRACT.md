@@ -1,8 +1,8 @@
 # Edunet Unified LMS: API contract expected by the frontend
 
-> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). If the backend needs a different shape, tell Yash and the frontend will adapt.
+> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). Updated 23 Dec 2026 with the admin dashboard and reports (ELAM-179 / ELAM-178, §2.12). If the backend needs a different shape, tell Yash and the frontend will adapt.
 
-This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance).
+This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance), plus the Super Admin dashboard and reports with CSV export (ELAM-179).
 
 **Sources (read these if anything here is unclear):**
 
@@ -13,9 +13,10 @@ This document lists every endpoint the frontend calls today, what it sends, what
 | Super Admin calls | `src/api/admin.ts`, `src/types/admin.ts` |
 | Users and CSV import calls | `src/api/users.ts`, `src/types/users.ts` |
 | Trainer and student calls (Epic 3) | `src/api/trainer.ts`, `src/api/student.ts`, `src/types/learning.ts` |
+| Admin reports and CSV export (ELAM-179) | `src/api/reports.ts`, `src/types/reports.ts` |
 | Error code names | `src/api/errorCodes.ts` |
 | How refused deletes/archives are explained | `src/lib/lifecycle.ts` |
-| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin), `src/mocks/learningHandlers.ts` (trainer and student) |
+| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin), `src/mocks/learningHandlers.ts` (trainer and student), `src/mocks/reportsHandlers.ts` (admin reports) |
 
 **Status labels used below:**
 - **Named in Jira**: the ticket names this endpoint.
@@ -209,6 +210,23 @@ If `error_csv_url` is absent, the browser builds the error file itself from the 
 - `VIDEO_LINK`: `https://` YouTube (`watch?v=`, `youtu.be/`, `/embed/`, `/shorts/`) → `youtube-nocookie.com/embed/<id>`; Vimeo (`vimeo.com/<id>`) → `player.vimeo.com/video/<id>`. Any other link → an "Open resource" card (`target="_blank" rel="noopener noreferrer"`).
 - No material → "This module has no learning material yet."
 
+### 2.12 Admin dashboard and reports: ELAM-179 (API ELAM-178; older spec ELAM-31, ELAM-84, ELAM-85)
+
+Everything in this section is **Assumed by frontend — please confirm.** Super Admin only; other roles → 403 `FORBIDDEN`.
+
+| Method and path | Used by | Request | Success `data` | Errors | Status |
+|---|---|---|---|---|---|
+| `GET /api/admin/reports` | `/admin` KPI cards (no filters) and `/admin/reports` metric cards and breakdown | Query `program_id?`, `institution_id?` (left out = all) | `Report` (§3): `{ total_programs, total_batches, total_students, avg_attendance_pct, completion_pct, certification_rate_pct, rows?, generated_at? }` | 403; 500 → the section shows its error with Retry | **Assumed by frontend — please confirm** |
+| `GET /api/admin/reports/export.csv` | **Export CSV** on `/admin/reports` | Same query as above | **Not wrapped**: the CSV file itself, `Content-Type: text/csv; charset=utf-8`. The mock sends UTF-8 with a BOM and these columns: `batch_code, program, institution, students, attendance_pct, completion_pct, certification_pct` (one line per row of `rows`) | Any error → toast "Export didn't work" with **Retry**. A JSON body (even with status 200) is refused: "The server didn't send a CSV file" | **Assumed by frontend — please confirm** |
+| `GET /api/batches` | `/admin` Recent batches (the UI sorts by `start_date`, newest first, and shows 5) | none | `Batch[]` (§2.5) | 500 → section error with Retry | Same endpoint as the Batches page |
+| `GET /api/users?email_status=FAILED&page=1&limit=1` | `/admin` "N invites failed" | — | `{ items, total, page, limit }`; only `total` is read | 500 → section error with Retry | Same endpoint as the user directory (§2.6) |
+
+- **Every number is shown as sent.** `0` is shown as 0; a missing or `null` value is shown as "—". Percentages are never recalculated or averaged in the browser; the breakdown table only sorts and searches the server's `rows`.
+- **`rows` is optional.** Without it the page shows the cards and "A breakdown by batch isn't available for this report."
+- **No data:** `total_batches: 0` and empty or missing `rows` → "No data for this filter".
+- **Download:** the frontend calls the export through its API client (so the `Authorization` header is sent) with `responseType: "blob"` and saves it as `edunet-report-<program|all>-<institution|all>-<YYYYMMDD-HHmm>.csv` (names slugified, local time). `Content-Disposition` is not read.
+- **Filters:** the program and institution lists come from `GET /api/programs` and `GET /api/institutions` and include archived records (marked "(archived)"), so past results can still be reported.
+
 ---
 
 ## 3. Data models
@@ -355,6 +373,33 @@ interface ImportResponse {
 Anything that doesn't match `ImportResponse` (e.g. the three counts missing) is shown as "We couldn't read the server's reply", a request error, never as results. `row` is shown as sent; the mock uses the file line number (the header is row 1).
 
 The list screens show names, so please include `program_name`, `institution_name`, `course_title` and `trainer_name` in every `Batch` response. **Lifecycle fields (`status`, `archived_at`, `archived_by`) are never sent from forms;** the server sets them.
+
+---
+
+### Reports (ELAM-179, assumed)
+
+```ts
+// GET /api/admin/reports?program_id=&institution_id=  — every field may be missing or null ("—" in the UI)
+interface Report {
+  total_programs: number | null;
+  total_batches: number | null;
+  total_students: number | null;          // distinct students in scope (the mock), not enrolments
+  avg_attendance_pct: number | null;
+  completion_pct: number | null;
+  certification_rate_pct: number | null;
+  rows?: {
+    batch_id: number | string;
+    batch_code: string;
+    program_name: string;
+    institution_name: string;
+    students: number | null;
+    attendance_pct: number | null;
+    completion_pct: number | null;
+    certification_pct: number | null;
+  }[];
+  generated_at?: string;                  // ISO time; shown as "Figures as of …"
+}
+```
 
 ---
 
@@ -635,6 +680,7 @@ POST /api/batches/101/import-students   (multipart, field "file")
 | Login vs user directory | One backend user table | Separate lists. Only deactivation is linked: deactivating a demo login account (Ravi, Priya) makes its login return `AUTH_ACCOUNT_INACTIVE` |
 | Invite delivery | Shows `email_status` as sent | New users start `PENDING` and become `SENT` after about 4 s; emails containing `fail` / `invalid` become `FAILED` |
 | Epic 3 failure switches | — | `localStorage.mockFail` (comma-separated: `trainer-summary`, `trainer-batches`, `sessions`, `session`, `create-session`, `save-attendance`, `attendance-summary`, `questions`, `create-question`, `student-summary`, `student-enrollments`, `course`, `complete-module`, `my-attendance`) → 500 for that endpoint; `localStorage.mockPlaceholders = "off"` drops the placeholder tests and certificates |
+| Admin reports (ELAM-179) | Shows the server's numbers | Built from the same seed as the other screens: 5 programs, 6 batches, 49 distinct students; attendance per batch = the trainer attendance summary average (S4F-2026-001 → 77.9%); overall attendance = average over every evaluated student in scope. **Completion and certification are PLACEHOLDER counts per batch until Epic 5.** Switches: `admin-reports` (500), `admin-export` (500), `admin-export-json` (200 with a JSON body), `admin-recent-batches` (`GET /batches` → 500, which also breaks the Batches page) |
 | Uploaded PDFs | Opens `material_url` as given | `/files/…` URLs become small generated PDFs (`blob:` URLs) |
 | CSV test switches | — | File names `server-error.csv` (500), `weird.csv` (unexpected shape), `*legacy*` (older `errors` shape), `*with-url*` / `*broken-url*` (`error_csv_url` that works / 404s) |
 
@@ -704,3 +750,10 @@ POST /api/batches/101/import-students   (multipart, field "file")
 44. **Eligibility rule:** is `MEETS_REQUIREMENT` `attendance_pct >= min_attendance_pct` (the mock), and is `is_flagged` exactly "below the minimum"? Is `attendance_pct` rounded (the mock uses 1 decimal)?
 45. **Access codes:** is a trainer's other batch / a student's non-enrolled batch 403 `BATCH_ACCESS_DENIED` (or plain `FORBIDDEN`), and an unknown id 404?
 46. **Question bank (ELAM-190):** the ticket has the **trainer** create questions per batch, but the earlier design had the **Super Admin** create the bank and trainers only publish tests from it. Which is right? Are closed batches read-only for questions? Are there length limits, and can questions be edited or deleted (not built)?
+47. **Reports endpoints (ELAM-178):** are the paths `GET /api/admin/reports` and `GET /api/admin/reports/export.csv`, and the filter parameters `program_id` and `institution_id`? Is the JSON response wrapped in `{ success, data }` like the others?
+48. **Metric definitions:** what is `completion_pct` (students who completed every module? passed the final test?) and `certification_rate_pct` (certificates issued ÷ enrolled, or ÷ eligible)? Both are placeholders in the mock until Epic 5.
+49. **Attendance weighting:** is `avg_attendance_pct` the average over students (each student counts once per batch — the mock) or the average of the batch averages? Are students with no records left out (the mock leaves them out)?
+50. **Totals:** is `total_students` distinct students or enrolments (the mock: distinct)? Does `total_programs` count archived programs (the mock: yes, with no filter), and what is it when only an institution is selected?
+51. **Breakdown rows:** will `rows` be sent (per batch), and with which fields? Is there paging for large numbers of batches?
+52. **CSV export:** the columns and their order, header names, UTF-8 with or without a BOM (Excel needs a BOM for "—" and Indian names), number format (`77.9` or `77.9%`), and whether errors come back as JSON with an error status.
+53. **Date range:** should the reports and export take `from` / `to` dates (by batch dates or attendance dates)? Not built yet.

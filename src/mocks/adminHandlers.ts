@@ -2,7 +2,7 @@ import { delay, http, HttpResponse, type PathParams } from "msw";
 import type { Batch, Course, CourseModule, Institution, Program } from "@/types/admin";
 import type { EmailStatus, Gender, ImportRow, User } from "@/types/users";
 import type { Role } from "@/types/auth";
-import { deactivatedEmails } from "./sharedState";
+import { deactivatedEmails, mockFailing } from "./sharedState";
 
 /**
  * In-browser fake API for Epic 2 (ELAM-2): programs (ELAM-90), institutions (ELAM-9),
@@ -10,6 +10,8 @@ import { deactivatedEmails } from "./sharedState";
  * Frontend testing only — not backend code.
  * Only the Super Admin token (admin@edunet.org → mock-token-1) is accepted; anyone else gets 403.
  * State lives in memory and resets on page reload.
+ * Test switch (ELAM-179): localStorage.mockFail containing "admin-recent-batches" makes GET /api/batches return 500
+ * (the dashboard's Recent batches section; the Batches list page uses the same endpoint, so it fails too).
  *
  * Seed cases:
  * | Seed                                               | Status   | Batches                                   | Lets you test                                   |
@@ -665,7 +667,8 @@ export const adminHandlers = [
   })),
 
   // ---------- Batches ----------
-  http.get("*/api/batches", admin(() => ok(batches.map(batchOut)))),
+  http.get("*/api/batches", admin(() =>
+    mockFailing("admin-recent-batches") ? fail(500, "INTERNAL_ERROR", "Something went wrong on the server. Please try again.") : ok(batches.map(batchOut)))),
   http.get("*/api/batches/:id", admin(({ params }) => {
     const b = byId(batches, params.id);
     return b ? ok(batchOut(b)) : notFound("batch");

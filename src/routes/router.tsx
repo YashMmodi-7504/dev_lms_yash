@@ -17,6 +17,8 @@ import { CourseBuilderPage } from "@/pages/admin/courses/CourseBuilderPage";
 import { BatchListPage } from "@/pages/admin/batches/BatchListPage";
 import { BatchDetailPage } from "@/pages/admin/batches/BatchDetailPage";
 import { UserDirectoryPage } from "@/pages/admin/users/UserDirectoryPage";
+import { AdminDashboardPage } from "@/pages/admin/dashboard/AdminDashboardPage";
+import { AdminReportsPage } from "@/pages/admin/reports/AdminReportsPage";
 import { TrainerDashboardPage } from "@/pages/trainer/TrainerDashboardPage";
 import { AttendancePage } from "@/pages/trainer/AttendancePage";
 import { AttendanceSummaryPage } from "@/pages/trainer/AttendanceSummaryPage";
@@ -65,7 +67,7 @@ export const router = createBrowserRouter([
                 path: "/admin",
                 element: <RequireRole roles={["SUPER_ADMIN"]} />,
                 children: [
-                  { index: true, element: <P title="Admin overview" feature="F9" component="AdminDashboard" day={7} /> },
+                  { index: true, element: <AdminDashboardPage /> }, // ELAM-179 — admin dashboard (ELAM-31 / F9)
                   { path: "programs", element: <ProgramsPage /> }, // ELAM-91 (ELAM-109–112)
                   { path: "institutions", element: <InstitutionManager /> }, // ELAM-10 (ELAM-41, 42, 116, 117)
                   { path: "courses", element: <CourseListPage /> }, // ELAM-12 (ELAM-45, 46, 130)
@@ -73,7 +75,7 @@ export const router = createBrowserRouter([
                   { path: "batches", element: <BatchListPage /> }, // ELAM-14 (ELAM-49, 50, 134, 135)
                   { path: "batches/:id", element: <BatchDetailPage /> }, // ELAM-14 (ELAM-134, 135) + ELAM-137 CSV import (ELAM-148–154)
                   { path: "users", element: <UserDirectoryPage /> }, // ELAM-139 (ELAM-164–171, 174)
-                  { path: "reports", element: <P title="Reports" feature="F22–23" component="AdminAnalyticsDashboard" day={7} /> },
+                  { path: "reports", element: <AdminReportsPage /> }, // ELAM-179 — reports and CSV export (ELAM-84 / ELAM-85, F22–23)
                 ],
               },
               {

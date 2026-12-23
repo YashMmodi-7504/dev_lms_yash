@@ -223,6 +223,12 @@ function studentAttendance(b: SeedBatch, studentId: number) {
   return { present, absent, total_recorded: total, attendance_pct, eligibility, is_flagged: eligibility === "BELOW_REQUIREMENT" } as const;
 }
 
+/**
+ * ELAM-179: each enrolled student's attendance % in a batch (null = not evaluated yet), for the admin reports mock
+ * (reportsHandlers.ts). Same numbers as the trainer's attendance summary.
+ */
+export const batchAttendancePcts = (b: SeedBatch) => studentsOf(b).map((u) => studentAttendance(b, u.id).attendance_pct);
+
 // ---------- question bank ----------
 type Option = "A" | "B" | "C" | "D";
 interface Question { id: number; batch_id: number; question_text: string; option_a: string; option_b: string; option_c: string; option_d: string; correct_option: Option; created_at: string }
