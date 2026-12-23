@@ -177,6 +177,30 @@ Attendance rules in the mock: a student with no records is **Not evaluated** (% 
 
 Example: `localStorage.mockFail = "trainer-summary,student-enrollments"`.
 
+### Admin dashboard and reports mock data (ELAM-179)
+
+Defined in `src/mocks/reportsHandlers.ts`, built from the same seed as the other screens, so the numbers match:
+
+| Number | Mock value | Where else you see it |
+|---|---|---|
+| Total programs | 5 (active and archived) | Programs page, status "All" |
+| Total batches | 6 | Batches page |
+| Total students | 49 distinct students | Users page with role Student |
+| Attendance per batch | the trainer attendance summary average (S4F-2026-001 → 77.9%); "—" when nobody has been marked | Trainer → Attendance summary |
+| Students per batch | the batch's student count | Batches page |
+| Failed invites | 7 | Users page, invite status Failed |
+
+**Placeholder data:** **course completion** and **certification rate** are made-up counts per batch (marked `PLACEHOLDER` in `reportsHandlers.ts`). Courses are finished and certificates issued in Epic 5; the real definitions are open questions for the backend (ELAM-178).
+
+Try the filters: *Skills4Future — Foundation Course* → 4 batches; *Government College of Engineering, Nagpur* → 3; Foundation + *KIT's College of Engineering, Kolhapur* → 1; *Skills4Future — Advanced Course* + Kolhapur → "No data for this filter". The CSV export returns the same rows as the breakdown table.
+
+| `localStorage.mockFail` value | Effect |
+|---|---|
+| `admin-reports` | `GET /admin/reports` → 500 (dashboard key numbers and the reports page show their error with Retry) |
+| `admin-export` | `GET /admin/reports/export.csv` → 500 (toast with Retry) |
+| `admin-export-json` | The export answers 200 with a JSON body instead of a CSV (the page refuses it with a clear message) |
+| `admin-recent-batches` | `GET /batches` → 500 (dashboard Recent batches; the Batches page uses the same endpoint, so it fails too) |
+
 ## Jira ticket status
 
 All rows: frontend built against the mock API. They still need checking against the real backend.
@@ -195,6 +219,7 @@ All rows: frontend built against the mock API. They still need checking against 
 | ELAM-12 Courses | ELAM-45, 46, 127–130 | Course list, course builder, PDF or video-link modules, reorder, publish, delete with guards | `src/pages/admin/courses/` | Frontend done (mock API) |
 | ELAM-14 Batches | ELAM-49, 50, 134, 135 | Batch list with search, status and program filters, create and edit (archived/unpublished/inactive picks excluded for new choices), detail page, delete with guards | `src/pages/admin/batches/` | Frontend done (mock API) |
 | ELAM-137 T15 Student CSV Import UI | ELAM-148–155 | Uploader card on the batch page: drop zone, Choose / Replace / Remove, .csv up to 5 MB, template download; one multipart upload; summary cards and overall status; row results with All / Not imported / Imported tabs and Show more; a CSV of the rejected and duplicate rows (server link or built in the browser); request errors with Retry kept apart from row errors | `src/pages/admin/batches/StudentCsvUploader.tsx`, `src/api/users.ts` | Frontend done (mock API) |
+| ELAM-179 T19 Admin Dashboard and CSV Export UI | (backend ELAM-178; older spec ELAM-31, 84, 85) | `/admin`: six KPI cards from the reports API (totals open Programs, Batches and Students), quick actions that open the list pages ("Programs → New program" …), latest 5 batches with View all, "N invites failed" link; each section loads and fails on its own. `/admin/reports`: program and institution filters (archived marked) kept in the URL, the same six metrics for the filtered scope, sortable and searchable breakdown by batch, Export CSV (same filters, "Preparing…", one request per click, toast with Retry, JSON bodies refused) | `src/pages/admin/dashboard/`, `src/pages/admin/reports/`, `src/components/admin/ReportCards.tsx`, `src/api/reports.ts` | Frontend done (mock API) |
 | ELAM-139 T17 User Directory & Invitation UI | ELAM-164–171, 174, 175 | `/admin/users`: server-side search (300 ms), role / status / lock / invite filters, paging with page size, all kept in the URL; details; create and edit (student fields only for students, protected fields not editable); deactivate; resend invite; invite badges and an "invites failed" chip | `src/pages/admin/users/`, `src/api/users.ts` | Frontend done (mock API) |
 
 | **Epic 3 (ELAM-3)** | | | | |
@@ -218,13 +243,13 @@ From `src/routes/router.tsx`. Unbuilt screens show a friendly "Coming soon" card
 | `/reset-password` | Everyone | Built |
 | `/verify/:certificateUid` | Everyone | Coming soon |
 | `/change-password` | Logged in | Built |
-| `/admin` | Super Admin | Coming soon (overview) |
+| `/admin` | Super Admin | Built (dashboard) |
 | `/admin/programs` | Super Admin | Built |
 | `/admin/institutions` | Super Admin | Built |
 | `/admin/courses`, `/admin/courses/:id` | Super Admin | Built |
 | `/admin/batches`, `/admin/batches/:id` | Super Admin | Built (the detail page includes student CSV import) |
 | `/admin/users` | Super Admin | Built (`?q=&role=&is_active=&is_locked=&email_status=&page=&limit=&user=`) |
-| `/admin/reports` | Super Admin | Coming soon |
+| `/admin/reports` | Super Admin | Built (`?program_id=&institution_id=`; Export CSV) |
 | `/trainer` | Trainer | Built (dashboard) |
 | `/trainer/batches/:id/attendance` (`?session=`) | Trainer | Built |
 | `/trainer/batches/:id/attendance-summary` (`?flagged=1`) | Trainer | Built |
@@ -242,21 +267,21 @@ From `src/routes/router.tsx`. Unbuilt screens show a friendly "Coming soon" card
 
 ```
 src/
-├── api/          HTTP client, ApiError, error codes, auth, admin and users API hooks
+├── api/          HTTP client, ApiError, error codes, auth, admin, users, reports, trainer and student API hooks
 ├── auth/         Auth context, token storage, role → dashboard helpers
 ├── components/
-│   ├── admin/    Shared admin pieces: confirm dialog, form dialog, row actions, status badge and filter
+│   ├── admin/    Shared admin pieces: confirm dialog, form dialog, row actions, status badge and filter, report cards
 │   ├── layout/   App shell, auth layout, Back button, phone menu, page header, nav config
 │   └── ui/       shadcn-style building blocks (button, input, password input, dialog, table, …)
 ├── lib/          Lifecycle error explanations, password policy, option lists, file download helpers
-├── mocks/        MSW fake API: auth (handlers.ts), Super Admin (adminHandlers.ts), shared mock state
+├── mocks/        MSW fake API: auth (handlers.ts), Super Admin (adminHandlers.ts), trainer and student (learningHandlers.ts), reports (reportsHandlers.ts), shared mock state
 ├── pages/
-│   ├── admin/    Programs, institutions, courses, batches (with CSV import), users
+│   ├── admin/    Dashboard, programs, institutions, courses, batches (with CSV import), users, reports
 │   ├── auth/     Login, change, forgot and reset password
 │   ├── public/   Home page
 │   └── …         403, 404, "Coming soon" placeholder, shared error-page actions
 ├── routes/       Router and route guards
-└── types/        API, auth, admin and users types
+└── types/        API, auth, admin, users, learning and reports types
 ```
 
 ## How things work
@@ -339,6 +364,14 @@ This is a summary. **The full contract is in [`docs/API_CONTRACT.md`](docs/API_C
 5. What the course endpoint returns for an unpublished course, and the access codes (403 `BATCH_ACCESS_DENIED` / 404).
 6. Do upcoming tests and certificates exist yet? The mock sends **placeholder** samples.
 7. ELAM-190: does the trainer or the Super Admin create questions?
+
+**Questions from the admin dashboard and reports work (ELAM-179 / ELAM-178)** (contract §2.12; questions 47–53 in §8):
+1. The report and export paths and filter names; is the JSON wrapped in `{ success, data }`?
+2. How are course completion and certification rate defined? (Placeholders in the mock until Epic 5.)
+3. Is average attendance weighted by students or by batches, and are students with no records left out?
+4. Is total students distinct students or enrolments, and do archived programs count in total programs?
+5. Will per-batch `rows` be sent? CSV columns, BOM/encoding and number format?
+6. Should reports and the export take a date range?
 
 ## Not in scope right now
 

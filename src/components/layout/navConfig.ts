@@ -21,13 +21,13 @@ export const isExtraActive = (item: NavItem, pathname: string) => item.activeOn?
 
 export const NAV: Record<Role, NavItem[]> = {
   SUPER_ADMIN: [
-    { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
+    { to: "/admin", label: "Dashboard", icon: LayoutDashboard, end: true }, // ELAM-179
     { to: "/admin/programs", label: "Programs", icon: Layers },
     { to: "/admin/institutions", label: "Institutions", icon: Building2 },
     { to: "/admin/courses", label: "Courses", icon: BookOpen },
     { to: "/admin/batches", label: "Batches", icon: ClipboardList },
     { to: "/admin/users", label: "Users", icon: Users },
-    { to: "/admin/reports", label: "Reports", icon: BarChart3 },
+    { to: "/admin/reports", label: "Reports", icon: BarChart3 }, // ELAM-179
   ],
   TRAINER: [
     { to: "/trainer", label: "Dashboard", icon: LayoutDashboard, end: true },
