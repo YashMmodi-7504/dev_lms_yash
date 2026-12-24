@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/states";
 import { ListSkeleton, SectionError } from "@/components/learning/shared";
 import type { TrainerSection } from "./TrainerBatchPicker";
 
-const TITLES: Record<TrainerSection, string> = { attendance: "Attendance", "attendance-summary": "Attendance summary", questions: "Question bank" };
+const TITLES: Record<TrainerSection, string> = { attendance: "Attendance", "attendance-summary": "Attendance summary", questions: "Question bank", tests: "Tests" };
 
 /**
  * Menu entry for a per-batch page (/trainer/attendance etc.): opens that page for the trainer's first

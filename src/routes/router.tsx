@@ -1,4 +1,4 @@
-import { createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter, Navigate, useParams } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { GuestOnly, RequireAuth, RequirePasswordChanged, RequireRole } from "./guards";
@@ -27,6 +27,18 @@ import { TrainerSectionRedirect } from "@/pages/trainer/TrainerSectionRedirect";
 import { StudentDashboardPage } from "@/pages/student/StudentDashboardPage";
 import { CourseLearningPage } from "@/pages/student/CourseLearningPage";
 import { StudentAttendancePage } from "@/pages/student/StudentAttendancePage";
+import { TestsPage } from "@/pages/trainer/TestsPage";
+import { TrainerTestResultsPage } from "@/pages/trainer/TrainerTestResultsPage";
+import { StudentTestsPage } from "@/pages/student/tests/StudentTestsPage";
+import { TestStartPage } from "@/pages/student/tests/TestStartPage";
+import { TestRunnerPage } from "@/pages/student/tests/TestRunnerPage";
+import { StudentTestResultsPage } from "@/pages/student/tests/StudentTestResultsPage";
+
+/** The blueprint's /student/tests/:id/take now lives at /student/tests/:id (the start page). */
+function TakeRedirect() {
+  const { id = "" } = useParams();
+  return <Navigate to={`/student/tests/${id}`} replace />;
+}
 
 /**
  * Every route from the blueprint (§3). Screens not built yet use PlaceholderPage;
@@ -86,11 +98,12 @@ export const router = createBrowserRouter([
                   { path: "attendance", element: <TrainerSectionRedirect section="attendance" /> }, // menu entry → first batch
                   { path: "attendance-summary", element: <TrainerSectionRedirect section="attendance-summary" /> },
                   { path: "questions", element: <TrainerSectionRedirect section="questions" /> },
+                  { path: "tests", element: <TrainerSectionRedirect section="tests" /> }, // Epic 3 assessments: menu entry → first batch
                   { path: "batches/:id/attendance", element: <AttendancePage /> }, // ELAM-22 (ELAM-66, 67, 224–227)
                   { path: "batches/:id/attendance-summary", element: <AttendanceSummaryPage /> }, // ELAM-86 (ELAM-232–236, 238)
                   { path: "batches/:id/questions", element: <QuestionBankPage /> }, // ELAM-190 (ELAM-247–252)
-                  { path: "batches/:id/tests", element: <P title="Tests" feature="F14" component="TestSchedulerModal" day={5} /> },
-                  { path: "tests/:id/results", element: <P title="Test results" feature="F17" component="BatchResultsTable" day={5} /> },
+                  { path: "batches/:id/tests", element: <TestsPage /> }, // ELAM-192 test creation & scheduling (APIs ELAM-191)
+                  { path: "tests/:id/results", element: <TrainerTestResultsPage /> }, // ELAM-195 trainer results (ELAM-282, 283)
                   { path: "batches/:id/project", element: <P title="Project brief" feature="P1" component="ProjectBriefForm" day={6} /> },
                   { path: "batches/:id/projects", element: <P title="Project review" feature="P5–P7" component="ProjectReviewDrawer" day={6} /> },
                 ],
@@ -103,7 +116,11 @@ export const router = createBrowserRouter([
                   { path: "batches/:id/learn", element: <CourseLearningPage /> }, // ELAM-20 (ELAM-62, 63, 215–219)
                   { path: "batches/:id/attendance", element: <StudentAttendancePage /> }, // ELAM-86 (ELAM-241)
                   { path: "batches/:id/project", element: <P title="Capstone project" feature="P2–P4" component="TeamBuilderPanel" day={6} /> },
-                  { path: "tests/:id/take", element: <P title="Test" feature="F15–16" component="LiveTestRunner" day={5} /> },
+                  { path: "tests", element: <StudentTestsPage /> }, // ELAM-194 my tests (assumed GET /api/student/tests)
+                  { path: "tests/:id", element: <TestStartPage /> }, // ELAM-194 start page + ELAM-196 retake
+                  { path: "tests/:id/attempt/:attemptId", element: <TestRunnerPage /> }, // ELAM-194 test runner
+                  { path: "tests/:id/results", element: <StudentTestResultsPage /> }, // ELAM-195 student results (ELAM-280, 281)
+                  { path: "tests/:id/take", element: <TakeRedirect /> }, // old placeholder path → start page
                 ],
               },
             ],

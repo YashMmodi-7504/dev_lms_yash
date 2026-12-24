@@ -155,12 +155,12 @@ Defined in `src/mocks/learningHandlers.ts`, using the same programs, courses, ba
 
 | Who | Batches | What to try |
 |---|---|---|
-| **Ravi Trainer** | S4F-2026-001 (active, 8 attendance sessions, 8 questions), S4F-2026-003 (active, no sessions, no questions), AICTE-2025-004 (closed, 5 sessions) | Dashboard cards 3 / 2 / 1 / 49 distinct students. Other trainers' batches (e.g. `/trainer/batches/103/attendance`) show "You don't have access to this batch"; `/trainer/batches/999/…` shows "Batch not found" |
-| **Priya Student** | S4F-2026-001 and S4F-2026-003 (Skills4Future Foundation), AICTE-2025-004 (AICTE Green Skills, closed) | Course progress: 1 of 3 and 2 of 6 modules done. Attendance: 87.5% vs 75% (meets), 40% vs 70% (below, flagged), not evaluated (no sessions). `/student/batches/103/…` → no access |
+| **Ravi Trainer** | S4F-2026-001 (active, 8 attendance sessions, 8 questions), S4F-2026-003 (active, 4 attendance sessions, 6 questions), AICTE-2025-004 (closed, 5 sessions) | Dashboard cards 3 / 2 / 1 / 49 distinct students. Other trainers' batches (e.g. `/trainer/batches/103/attendance`) show "You don't have access to this batch"; `/trainer/batches/999/…` shows "Batch not found" |
+| **Priya Student** | S4F-2026-001 and S4F-2026-003 (Skills4Future Foundation), AICTE-2025-004 (AICTE Green Skills, closed) | Course progress: 1 of 3 and 2 of 6 modules done. Attendance: 87.5% vs 75% (meets) on S4F-2026-001, 40% vs 70% (below, flagged) on AICTE-2025-004, 25% vs 75% (below, flagged) on S4F-2026-003 — so her test start there is refused (see Assessments below). "Not evaluated" is now only seen with a batch that has no sessions. `/student/batches/103/…` → no access |
 
 Attendance rules in the mock: a student with no records is **Not evaluated** (% shown as "—"); below the program's `min_attendance_pct` is **Below requirement** and `is_flagged`; otherwise **Meets requirement**. A second session on the same date returns 409 `DUPLICATE_SESSION` (try 10 Feb 2026 on S4F-2026-001). Closed batches are read-only (409 `BATCH_CLOSED`). Question POSTs with a missing field return 400 `VALIDATION_ERROR`. PDFs stored at `/files/…` are served as small real PDFs generated in the browser.
 
-**Placeholder data:** the student dashboard's **upcoming tests** and **certificate statuses** are made-up samples in the mock (marked `PLACEHOLDER` in `learningHandlers.ts`). Tests and certificates don't exist yet; they come in later epics. Set `localStorage.mockPlaceholders = "off"` and reload to see the dashboard without them ("not available yet").
+**Placeholder data:** the student dashboard's **certificate statuses** are made-up samples in the mock (marked `PLACEHOLDER` in `learningHandlers.ts`); certificates come in a later epic. Set `localStorage.mockPlaceholders = "off"` and reload to see the dashboard without them ("not available yet"). The dashboard's **upcoming tests are real**: they come from `GET /api/student/tests` (the tests with status Upcoming or Open).
 
 **Test switches.** Set `localStorage.mockFail` to a comma-separated list, then reload; each named endpoint returns 500 on its own (after the client's two retries the section shows its error with Retry). Remove the key to stop.
 
@@ -174,8 +174,31 @@ Attendance rules in the mock: a student with no records is **Not evaluated** (% 
 | `student-summary` / `student-enrollments` | `GET /student/dashboard/summary` / `GET /student/enrollments` |
 | `course` / `complete-module` | `GET /student/batches/:id/course` / `POST /student/modules/:id/complete` |
 | `my-attendance` | `GET /student/batches/:id/attendance-summary` |
+| `tests-list` | `GET /batches/:id/tests` and `GET /student/tests` |
+| `test-start` | `POST /tests/:id/start` |
+| `autosave` | `PATCH /test-attempts/:id/autosave` fails **twice, then succeeds** (shows "Offline — will retry", then "Saved") |
+| `submit` | `POST /test-attempts/:id/submit` |
 
 Example: `localStorage.mockFail = "trainer-summary,student-enrollments"`.
+
+### Assessments mock data (ELAM-192, 194, 195, 196)
+
+Defined in `src/mocks/testsHandlers.ts`, built on the same batches, question banks, students, attendance and program rules as the other screens. The mock works out everything the real server will: test status, time left (deadline = start + duration, submits accepted up to 15 s late), grading, best score, pass/fail (best ≥ the program's `pass_pct`) and retake eligibility (max attempts = 1 + the program's `max_retakes`; S4F programs → 2 attempts, pass mark 40%). A timed-out attempt is graded once, from its last autosave. Every published test has at least its question count in the batch bank; open tests are only on active batches.
+
+| Batch | Test | State | What to try |
+|---|---|---|---|
+| S4F-2026-001 (bank 8) | Waste management quiz | Draft, 5 questions | Publish → Scheduled |
+| | Full course final exam | Draft, 20 questions | Publish → "Not enough questions in the bank … Add 12 more" + **Add questions** |
+| | Energy basics quiz | Scheduled (opens in 3 days) | Student sees "Not open yet" |
+| | Quick check | Open, **2 minutes**, 4 questions | Timer warnings and auto-submit. `localStorage.mockQuickTestMinutes = "1"` makes it 1 minute |
+| | Orientation check | Closed, with results | Trainer results: Passed 21 / Failed 10 / Not attempted 11; Priya 80% |
+| | Green skills mid-term | Open | Priya passed (83.3%) → no retake |
+| | Solar energy quiz | Open | Priya failed 1 of 2 (20%) → **Retake** |
+| | Water conservation quiz | Open | Priya used 2 of 2 (0%, then 20%) → "You've used all 2 attempts." |
+| S4F-2026-003 (bank 6) | Digital skills check | Open, 5 questions | Priya's attendance is 25% vs 75% → start refused (`ATTENDANCE_BELOW_REQUIREMENT`) |
+| AICTE-2025-004 (closed) | — | — | "No tests yet", form disabled |
+
+Unlike the other mocks, **tests and attempts are kept in `sessionStorage`** (`edunet.mock.tests`), so refreshing the page resumes the same attempt with its saved answers and running timer, as a real server would. Closing the tab, or a new browser profile, starts again from the seed. To start over in the same tab, run `sessionStorage.removeItem("edunet.mock.tests")` and reload.
 
 ### Admin dashboard and reports mock data (ELAM-179)
 
@@ -223,12 +246,18 @@ All rows: frontend built against the mock API. They still need checking against 
 | ELAM-139 T17 User Directory & Invitation UI | ELAM-164–171, 174, 175 | `/admin/users`: server-side search (300 ms), role / status / lock / invite filters, paging with page size, all kept in the URL; details; create and edit (student fields only for students, protected fields not editable); deactivate; resend invite; invite badges and an "invites failed" chip | `src/pages/admin/users/`, `src/api/users.ts` | Frontend done (mock API) |
 
 | **Epic 3 (ELAM-3)** | | | | |
-| ELAM-16 T21 Trainer Dashboard | ELAM-53, 54, 201, 202, 203 | `/trainer`: cards Total assigned / Active / Closed / Enrolled students; batch list (cards on phones, table on desktop) with Attendance, Attendance summary and Question bank links; each part loads and fails on its own | `src/pages/trainer/TrainerDashboardPage.tsx`, `src/api/trainer.ts` | Frontend done (mock API) |
-| ELAM-18 T23 Student Dashboard | ELAM-57, 58, 59, 208, 209, 210, 211 | `/student`: cards; batches grouped by program with progress bar, attendance vs minimum, eligibility, Continue learning and My attendance; upcoming tests and certificate status (placeholder data); separate errors with Retry | `src/pages/student/StudentDashboardPage.tsx`, `src/api/student.ts` | Frontend done (mock API) |
+| ELAM-16 T21 Trainer Dashboard | ELAM-53, 54, 201, 202, 203 | `/trainer`: cards Total assigned / Active / Closed / Enrolled students; batch list (cards on phones, table on desktop) with Attendance, Attendance summary, Question bank and Tests links; each part loads and fails on its own | `src/pages/trainer/TrainerDashboardPage.tsx`, `src/api/trainer.ts` | Frontend done (mock API) |
+| ELAM-18 T23 Student Dashboard | ELAM-57, 58, 59, 208, 209, 210, 211 | `/student`: cards; batches grouped by program with progress bar, attendance vs minimum, eligibility, Continue learning and My attendance; upcoming tests from `GET /api/student/tests` with each test's status card, certificate status (placeholder data); separate errors with Retry | `src/pages/student/StudentDashboardPage.tsx`, `src/api/student.ts` | Frontend done (mock API) |
 | ELAM-20 T25 Course Learning | ELAM-62, 63, 215, 216, 217, 218, 219 | `/student/batches/:id/learn`: module list (sidebar / collapsible on phones), `?module=`, Prev/Next, PDF / YouTube / Vimeo / link viewer with fallbacks, Mark as complete, server progress | `src/pages/student/CourseLearningPage.tsx`, `src/components/learning/MaterialViewer.tsx` | Frontend done (mock API) |
 | ELAM-22 T27 Attendance | ELAM-66, 67, 224, 225, 226, 227 | `/trainer/batches/:id/attendance`: batch picker, sessions (newest first), new session form, student list with search and counts, Present/Absent and mark all, save, unsaved-changes warning, duplicate-date handling, closed batches read-only | `src/pages/trainer/AttendancePage.tsx` | Frontend done (mock API) |
 | ELAM-86 T29 Attendance Tracking | ELAM-232–238, 241 | Trainer `/trainer/batches/:id/attendance-summary` (totals, per-student table sortable by %, minimum, badges, flagged rows and filter); student `/student/batches/:id/attendance` | `src/pages/trainer/AttendanceSummaryPage.tsx`, `src/pages/student/StudentAttendancePage.tsx` | Frontend done (mock API) |
 | ELAM-190 T31 Question Bank | ELAM-247–252 | `/trainer/batches/:id/questions`: add form (A–D, correct option), list with the correct option marked, search | `src/pages/trainer/QuestionBankPage.tsx` | Frontend done (mock API) |
+| ELAM-192 Test Creation and Scheduling UI | (Jira subtasks 261–269 are the backend attempt lifecycle — see the note below) | `/trainer/batches/:id/tests`: batch, program, course and bank size (link to the bank); list with Draft / Scheduled / Open / Closed badges; create form (title, number of questions with a bank warning, duration 5–300, opens / closes) saving a Draft; Publish with a confirm step and a plain-language `INSUFFICIENT_BANK_QUESTIONS` explanation with **Add questions**; View results; closed batches read-only | `src/pages/trainer/TestsPage.tsx`, `src/api/tests.ts`, `src/types/tests.ts` | Frontend done (mock API) |
+| ELAM-194 Student Test Taking UI | (Jira subtasks 275–279 are the Epic 4 project-config API — see the note below) | `/student/tests` ("My tests"); start page with facts, rules and every refusal explained (attendance, not open, closed, no attempts left, in progress → Resume); runner `/student/tests/:id/attempt/:attemptId`: one question at a time, A–D, Prev/Next, palette, mark for review, server-corrected countdown with 5- and 1-minute warnings and auto-submit, autosave (30 s + after changes, never two at once, offline retry), submit with an unanswered count, resume after refresh, leave warning | `src/pages/student/tests/`, `src/components/tests/` | Frontend done (mock API) |
+| ELAM-195 Results | ELAM-280, 281, 282, 283, 284, 285 | Student `/student/tests/:id/results`: latest score, best score with Pass/Fail against the pass mark, attempt history with the best highlighted. Trainer `/trainer/tests/:id/results`: Passed / Failed / Not attempted counts, table with search, sort by score and badges | `src/pages/student/tests/StudentTestResultsPage.tsx`, `src/pages/trainer/TrainerTestResultsPage.tsx` | Frontend done (mock API); ELAM-284 in progress (waiting for the real APIs) |
+| ELAM-196 Retakes | ELAM-286, 287, 288, 289, 290 | `TestStatusCard` ("Attempt X of Y", status, attempts used and allowed, previous best, retake eligibility and reason — all from the server) on the list, start page, results and dashboard; Retake only when the server allows it (one request); not-eligible reasons with the button hidden | `src/components/tests/TestStatusCard.tsx`, `src/components/tests/StartAttemptButton.tsx` | Frontend done (mock API); ELAM-288 in progress (waiting for the real APIs) |
+
+**Jira mix-up (ELAM-192 / ELAM-194):** the ticket titled "Build Test Creation and Scheduling UI" (ELAM-192) has the backend attempt-lifecycle description and subtasks 261–269, and "Build Student Test Taking UI" (ELAM-194) has the Epic 4 capstone project-config API (275–279). The screens were built to the ticket titles, using the API specs from ELAM-191, 192 and 193.
 
 **Renumbering note:** the Jira tickets were renumbered on 21 Dec 2026. Old ELAM-33 → ELAM-100, ELAM-36 → ELAM-101, ELAM-38 → ELAM-102 (forgot) and ELAM-103 (reset). Numbers ELAM-40 to ELAM-50 now belong to different (backend) subtasks, so don't read old references to them as these screens.
 
@@ -254,12 +283,19 @@ From `src/routes/router.tsx`. Unbuilt screens show a friendly "Coming soon" card
 | `/trainer/batches/:id/attendance` (`?session=`) | Trainer | Built |
 | `/trainer/batches/:id/attendance-summary` (`?flagged=1`) | Trainer | Built |
 | `/trainer/batches/:id/questions` | Trainer | Built |
-| `/trainer/attendance`, `/trainer/attendance-summary`, `/trainer/questions` | Trainer | Menu entries: open that page for the first active batch |
-| `/trainer/batches/:id/tests`, `/project`, `/projects`, `/trainer/tests/:id/results` | Trainer | Coming soon |
+| `/trainer/batches/:id/tests` | Trainer | Built (create, publish, results links) |
+| `/trainer/tests/:id/results` | Trainer | Built |
+| `/trainer/attendance`, `/trainer/attendance-summary`, `/trainer/questions`, `/trainer/tests` | Trainer | Menu entries: open that page for the first active batch |
+| `/trainer/batches/:id/project`, `/projects` | Trainer | Coming soon |
 | `/student` | Student | Built (dashboard) |
 | `/student/batches/:id/learn` (`?module=`) | Student | Built |
 | `/student/batches/:id/attendance` | Student | Built |
-| `/student/batches/:id/project`, `/student/tests/:id/take` | Student | Coming soon |
+| `/student/tests` | Student | Built ("My tests") |
+| `/student/tests/:id` | Student | Built (start page) |
+| `/student/tests/:id/attempt/:attemptId` | Student | Built (runner; header Back disabled, leave warning) |
+| `/student/tests/:id/results` | Student | Built |
+| `/student/tests/:id/take` | Student | Redirects to `/student/tests/:id` |
+| `/student/batches/:id/project` | Student | Coming soon |
 | `/403` | Everyone | Built (no access) |
 | any other path | Everyone | Built (page not found) |
 
@@ -362,7 +398,7 @@ This is a summary. **The full contract is in [`docs/API_CONTRACT.md`](docs/API_C
 3. The trainer and student dashboard summary field names; is `total_students` distinct students?
 4. Can a module have several materials, and do PDF links need the login token?
 5. What the course endpoint returns for an unpublished course, and the access codes (403 `BATCH_ACCESS_DENIED` / 404).
-6. Do upcoming tests and certificates exist yet? The mock sends **placeholder** samples.
+6. Do certificates exist yet? The mock sends **placeholder** samples. (Upcoming tests are now real — see the assessments questions.)
 7. ELAM-190: does the trainer or the Super Admin create questions?
 
 **Questions from the admin dashboard and reports work (ELAM-179 / ELAM-178)** (contract §2.12; questions 47–53 in §8):
@@ -373,10 +409,19 @@ This is a summary. **The full contract is in [`docs/API_CONTRACT.md`](docs/API_C
 5. Will per-batch `rows` be sent? CSV columns, BOM/encoding and number format?
 6. Should reports and the export take a date range?
 
+**Questions from the assessments work (ELAM-192, 194, 195, 196)** (contract §2.13; questions 54–63 in §8):
+1. Assumed endpoints: `GET /api/student/tests`, `GET /api/student/tests/:id` and the resume endpoint `GET /api/test-attempts/:id`.
+2. Will start/resume send `server_time` and `deadline_at`? What grace does the server allow after the deadline?
+3. The refusal codes, their HTTP statuses and `details` names; is there an "already passed" code?
+4. "Attempt X of Y": is Y = 1 + `max_retakes`, and does X count only finished attempts?
+5. Should results ever include a per-question review?
+6. Can a student with **no attendance records yet** (`NOT_EVALUATED`) start a test?
+7. Will the server send the trainer `status` per test and the results `summary` counts?
+
 ## Not in scope right now
 
-- **Tests, results and projects** (trainer and student): later tickets. Their routes exist and show "Coming soon".
-- **ELAM-192, ELAM-194, ELAM-196, ELAM-198** (Epic 3): not built in this round.
+- **Projects** (trainer and student, Epic 4) and **certificates** (Epic 5): later tickets. Their routes exist and show "Coming soon"; certificate statuses on the student dashboard are placeholders.
+- **ELAM-198** (Epic 3): not built in this round.
 
 ## Team
 
