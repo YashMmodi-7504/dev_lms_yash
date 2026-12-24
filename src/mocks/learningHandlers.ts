@@ -26,18 +26,20 @@ import { seed, type SeedBatch } from "./adminHandlers";
  * Attendance:
  * - S4F-2026-001: 8 sessions (Priya meets 75%; several students below and flagged; 2 students never marked → not
  *   evaluated; the newest session is partly marked). AICTE-2025-004 (closed, read-only): 5 sessions (Priya 40%, below
- *   70%). S4F-2026-003: no sessions (everyone not evaluated).
+ *   70%). S4F-2026-003: 4 sessions (Priya 1 of 4 = 25%, below 75% — the test-start refusal case in testsHandlers.ts;
+ *   two students never marked → not evaluated).
  * - POST a date that already has a session → 409 DUPLICATE_SESSION (details.session_id). Future date or missing
  *   topic → 400 VALIDATION_ERROR. Closed batch → 409 BATCH_CLOSED. PUT saves the marks.
  * - Summaries use the program's min_attendance_pct: no records → NOT_EVALUATED (attendance_pct null);
  *   below the minimum → BELOW_REQUIREMENT and is_flagged true; otherwise MEETS_REQUIREMENT.
  *
- * Question bank: 8 seed questions on S4F-2026-001; S4F-2026-003 and AICTE-2025-004 are empty.
+ * Question bank: 8 seed questions on S4F-2026-001, 6 on S4F-2026-003; AICTE-2025-004 is empty.
  * POST checks every field (400 VALIDATION_ERROR, details.fields) and refuses closed batches (409 BATCH_CLOSED).
  *
- * PLACEHOLDER DATA: the student summary's `upcoming_tests` and `certificates` are made-up samples so the dashboard
- * sections can be built. Tests and certificates don't exist yet (later Epics); the backend may not send them.
- * Set localStorage.mockPlaceholders = "off" to leave them out (the dashboard then shows "not available yet").
+ * PLACEHOLDER DATA: the student summary's `certificates` are made-up samples so the dashboard section can be built.
+ * Certificates don't exist yet (Epic 5); the backend may not send them. Set localStorage.mockPlaceholders = "off" to
+ * leave them out (the dashboard then shows "not available yet"). Upcoming tests now come from GET /api/student/tests
+ * (testsHandlers.ts).
  *
  * Test switches — localStorage.mockFail, a comma-separated list; each named endpoint returns 500 on its own:
  *   trainer-summary, trainer-batches, sessions, session, create-session, save-attendance, attendance-summary,
@@ -201,6 +203,15 @@ const sessions: Session[] = [
     if (id === 3) return i === 1 || i === 3 ? "PRESENT" : "ABSENT"; // Priya: 2 of 5 → 40%
     return (id + i) % 6 === 0 ? "ABSENT" : "PRESENT";
   }),
+  // S4F-2026-003 (active; minimum 75%). Priya is below the minimum here, so she can't start this batch's test.
+  ...seedSessions(106, [
+    ["2026-09-14", "Getting started with computers"], ["2026-10-05", "Files and folders"],
+    ["2026-11-02", "Internet safety"], ["2026-12-07", "Filling online forms"],
+  ], (id, i) => {
+    if (id === 108 || id === 110) return null; // never marked → not evaluated
+    if (id === 3) return i === 0 ? "PRESENT" : "ABSENT"; // Priya: 1 of 4 → 25%
+    return (id + i) % 5 === 0 ? "ABSENT" : "PRESENT";
+  }),
 ];
 
 const sessionOut = (s: Session) => ({ id: s.id, batch_id: s.batch_id, date: s.date, topic: s.topic });
@@ -229,6 +240,9 @@ function studentAttendance(b: SeedBatch, studentId: number) {
  */
 export const batchAttendancePcts = (b: SeedBatch) => studentsOf(b).map((u) => studentAttendance(b, u.id).attendance_pct);
 
+/** Epic 3 assessments (testsHandlers.ts): a student's attendance in a batch, the same numbers as the attendance screens. */
+export const attendanceOf = (b: SeedBatch, studentId: number) => studentAttendance(b, studentId);
+
 // ---------- question bank ----------
 type Option = "A" | "B" | "C" | "D";
 interface Question { id: number; batch_id: number; question_text: string; option_a: string; option_b: string; option_c: string; option_d: string; correct_option: Option; created_at: string }
@@ -243,20 +257,32 @@ const SEED_QUESTIONS: [string, string, string, string, string, Option][] = [
   ["Which bin should food scraps go in?", "Dry waste", "E-waste", "Wet (compost) waste", "Hazardous waste", "C"],
   ["Which of these uses the least energy for lighting?", "Incandescent bulb", "Halogen bulb", "LED bulb", "Candle", "C"],
 ];
-const questions: Question[] = SEED_QUESTIONS.map(([question_text, option_a, option_b, option_c, option_d, correct_option], i) => ({
-  id: ++nextQuestionId, batch_id: 101, question_text, option_a, option_b, option_c, option_d, correct_option,
-  created_at: new Date(Date.UTC(2026, 1, 1 + i, 9)).toISOString(),
-}));
+/** S4F-2026-003 ("Digital Skills Starter"): enough for its 5-question test. */
+const SEED_QUESTIONS_106: [string, string, string, string, string, Option][] = [
+  ["Which key makes a capital letter while held down?", "Ctrl", "Shift", "Tab", "Esc", "B"],
+  ["A folder is used to…", "Print pages", "Group files together", "Send email", "Play music", "B"],
+  ["Which of these is a sign of a phishing email?", "A known sender", "A request for your password", "Correct spelling", "No links", "B"],
+  ["What does 'https' at the start of a web address show?", "The site is fast", "The connection is encrypted", "The site is free", "The site is new", "B"],
+  ["Before submitting an online form you should…", "Close the browser", "Check every field", "Refresh the page", "Clear the cookies", "B"],
+  ["Which is the strongest password?", "password123", "Your birth date", "T7#qL9!vR2", "abcdef", "C"],
+];
+const questions: Question[] = [
+  ...SEED_QUESTIONS.map(([question_text, option_a, option_b, option_c, option_d, correct_option], i) => ({
+    id: ++nextQuestionId, batch_id: 101, question_text, option_a, option_b, option_c, option_d, correct_option,
+    created_at: new Date(Date.UTC(2026, 1, 1 + i, 9)).toISOString(),
+  })),
+  ...SEED_QUESTIONS_106.map(([question_text, option_a, option_b, option_c, option_d, correct_option], i) => ({
+    id: ++nextQuestionId, batch_id: 106, question_text, option_a, option_b, option_c, option_d, correct_option,
+    created_at: new Date(Date.UTC(2026, 8, 10 + i, 9)).toISOString(),
+  })),
+];
 const byNewest = <T extends { created_at: string }>(a: T, z: T) => z.created_at.localeCompare(a.created_at);
+
+/** Epic 3 assessments (testsHandlers.ts): a batch's question bank, oldest first. Same objects, so new questions count at once. */
+export const bankOf = (batchId: unknown) => questions.filter((q) => same(q.batch_id, batchId)).sort((a, z) => a.id - z.id);
 
 // ---------- placeholder data (tests and certificates don't exist yet) ----------
 const placeholdersOn = () => { try { return localStorage.getItem("mockPlaceholders") !== "off"; } catch { return true; } };
-/** PLACEHOLDER — sample upcoming tests until the test feature (later Epic) exists. */
-const PLACEHOLDER_TESTS = [
-  { id: 9001, title: "Module 1 quiz", batch_code: "S4F-2026-003", starts_at: "2027-01-08T10:00:00+05:30", ends_at: "2027-01-08T11:00:00+05:30", status: "UPCOMING" },
-  { id: 9002, title: "Green skills mid-term", batch_code: "S4F-2026-001", starts_at: "2026-12-20T10:00:00+05:30", ends_at: "2026-12-31T18:00:00+05:30", status: "AVAILABLE" },
-  { id: 9003, title: "Orientation check", batch_code: "S4F-2026-001", starts_at: "2026-02-01T10:00:00+05:30", ends_at: "2026-02-01T10:30:00+05:30", status: "COMPLETED" },
-];
 /** PLACEHOLDER — sample certificate statuses until certificates (later Epic) exist. */
 const PLACEHOLDER_CERTIFICATES = [
   { batch_code: "S4F-2026-001", program_name: "Skills4Future — Foundation Course", status: "PENDING" },
@@ -399,7 +425,7 @@ export const learningHandlers = [
       total_batches: mine.length,
       active_batches: mine.filter((b) => b.status === "ACTIVE").length,
       closed_batches: mine.filter((b) => b.status === "CLOSED").length,
-      ...(placeholdersOn() ? { upcoming_tests: PLACEHOLDER_TESTS, certificates: PLACEHOLDER_CERTIFICATES } : {}),
+      ...(placeholdersOn() ? { certificates: PLACEHOLDER_CERTIFICATES } : {}),
     });
   }, 500)),
 

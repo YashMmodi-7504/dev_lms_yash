@@ -1,5 +1,5 @@
 import {
-  BarChart3, BookOpen, Building2, CalendarCheck, ClipboardList, FileQuestion, GraduationCap, LayoutDashboard, Layers, Users,
+  BarChart3, BookOpen, Building2, CalendarCheck, ClipboardList, FileQuestion, GraduationCap, LayoutDashboard, Layers, ListChecks, Users,
   type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/types/auth";
@@ -35,7 +35,12 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: "/trainer/attendance", label: "Attendance", icon: CalendarCheck, activeOn: /^\/trainer\/batches\/[^/]+\/attendance\/?$/ },
     { to: "/trainer/attendance-summary", label: "Attendance summary", icon: BarChart3, activeOn: /^\/trainer\/batches\/[^/]+\/attendance-summary\/?$/ },
     { to: "/trainer/questions", label: "Question bank", icon: FileQuestion, activeOn: /^\/trainer\/batches\/[^/]+\/questions\/?$/ },
+    // Epic 3 assessments (ELAM-192, 195): the per-batch tests page and a test's results.
+    { to: "/trainer/tests", label: "Tests", icon: ListChecks, activeOn: /^\/trainer\/(batches\/[^/]+\/tests|tests\/[^/]+\/results)\/?$/ },
   ],
-  // Course learning and My attendance are opened per batch from the dashboard.
-  STUDENT: [{ to: "/student", label: "Dashboard", icon: GraduationCap, end: true }],
+  // Course learning and My attendance are opened per batch from the dashboard. My tests covers every /student/tests/… page (ELAM-194).
+  STUDENT: [
+    { to: "/student", label: "Dashboard", icon: GraduationCap, end: true },
+    { to: "/student/tests", label: "My tests", icon: ListChecks },
+  ],
 };

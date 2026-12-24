@@ -123,16 +123,6 @@ export interface Enrollment {
   eligibility?: Eligibility | null;
 }
 
-export type TestStatus = "UPCOMING" | "AVAILABLE" | "COMPLETED";
-export interface UpcomingTest {
-  id: EntityId;
-  title: string;
-  batch_code: string;
-  starts_at: string;
-  ends_at: string;
-  status: TestStatus;
-}
-
 export type CertificateStatus = "ELIGIBLE" | "NOT_ELIGIBLE" | "PENDING";
 export interface CertificateInfo {
   batch_code: string;
@@ -145,8 +135,7 @@ export interface StudentSummary {
   total_batches: number;
   active_batches: number;
   closed_batches: number;
-  /** Optional sections: missing means "not available yet". */
-  upcoming_tests?: UpcomingTest[];
+  /** Optional: missing means "not available yet". Upcoming tests now come from GET /api/student/tests (types/tests.ts). */
   certificates?: CertificateInfo[];
 }
 

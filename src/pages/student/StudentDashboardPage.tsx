@@ -1,8 +1,10 @@
 import { Link } from "react-router-dom";
-import { Award, BookOpen, CalendarCheck, CheckCircle2, Clock, Layers, Lock, PlayCircle } from "lucide-react";
+import { ArrowRight, Award, BookOpen, CalendarCheck, CheckCircle2, Layers, Lock, PlayCircle } from "lucide-react";
 import { useEnrollments, useStudentSummary } from "@/api/student";
+import { useStudentTests } from "@/api/tests";
 import { useAuth } from "@/auth/useAuth";
-import type { CertificateInfo, CertificateStatus, Enrollment, TestStatus, UpcomingTest } from "@/types/learning";
+import type { CertificateInfo, CertificateStatus, Enrollment } from "@/types/learning";
+import type { StudentTest } from "@/types/tests";
 import { formatDate } from "@/lib/catalog";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -13,11 +15,15 @@ import { EmptyState } from "@/components/ui/states";
 import {
   BatchStatusPill, EligibilityBadge, ListSkeleton, pct, SectionError, SectionTitle, SummaryCard, SummaryCardsSkeleton,
 } from "@/components/learning/shared";
+import { TestStatusCard } from "@/components/tests/TestStatusCard";
 
 const dateTime = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 };
+
+/** Tests still to take: upcoming or open, by the server's status. */
+const isUpcoming = (t: StudentTest) => t.status === "UPCOMING" || t.status === "OPEN";
 
 /** Group enrollments by program, keeping the server's order (ELAM-58). */
 function byProgram(list: Enrollment[]) {
@@ -40,6 +46,8 @@ export function StudentDashboardPage() {
   const { user } = useAuth();
   const summary = useStudentSummary();
   const enrollments = useEnrollments();
+  const tests = useStudentTests();
+  const upcoming = (tests.data ?? []).filter(isUpcoming);
   const s = summary.data;
 
   return (
@@ -87,15 +95,16 @@ export function StudentDashboardPage() {
       </section>
 
       <div className="grid gap-x-4 lg:grid-cols-2">
-        {/* ELAM-209: upcoming tests */}
+        {/* ELAM-209: upcoming tests, from GET /api/student/tests (ELAM-194), each with its TestStatusCard (ELAM-286) */}
         <section aria-labelledby="tests-heading">
-          <SectionTitle><span id="tests-heading">Upcoming tests</span></SectionTitle>
+          <SectionTitle action={<Button asChild variant="link" size="sm" className="px-0"><Link to="/student/tests">All my tests <ArrowRight aria-hidden="true" /></Link></Button>}>
+            <span id="tests-heading">Upcoming tests</span>
+          </SectionTitle>
           <Card>
-            {summary.isLoading ? <ListSkeleton label="Loading tests…" />
-              : summary.isError ? <SectionError title="Couldn't load your tests" error={summary.error} onRetry={() => summary.refetch()} />
-              : s?.upcoming_tests === undefined ? <EmptyState title="Tests are not available yet" description="Your tests will show here once they're scheduled." />
-              : s.upcoming_tests.length === 0 ? <EmptyState title="No upcoming tests" description="You're all caught up." />
-              : <ul className="divide-y" aria-label="Upcoming tests">{s.upcoming_tests.map((t) => <TestItem key={String(t.id)} t={t} />)}</ul>}
+            {tests.isLoading ? <ListSkeleton label="Loading tests…" />
+              : tests.isError ? <SectionError title="Couldn't load your tests" error={tests.error} onRetry={() => tests.refetch()} />
+              : upcoming.length === 0 ? <EmptyState title="No upcoming tests" description="You're all caught up." />
+              : <ul className="divide-y" aria-label="Upcoming tests">{upcoming.map((t) => <TestItem key={String(t.id)} t={t} />)}</ul>}
           </Card>
         </section>
 
@@ -158,23 +167,19 @@ function EnrollmentCard({ e }: { e: Enrollment }) {
   );
 }
 
-const TEST_STATUS: Record<TestStatus, { label: string; variant: "default" | "success" | "muted" }> = {
-  UPCOMING: { label: "Upcoming", variant: "default" },
-  AVAILABLE: { label: "Available", variant: "success" },
-  COMPLETED: { label: "Completed", variant: "muted" },
-};
-
-function TestItem({ t }: { t: UpcomingTest }) {
-  const st = TEST_STATUS[t.status] ?? TEST_STATUS.UPCOMING;
+function TestItem({ t }: { t: StudentTest }) {
   return (
-    <li className="flex flex-wrap items-start justify-between gap-2 p-4" data-testid="test-item">
-      <div className="min-w-0">
-        <p className="break-words font-medium">{t.title}</p>
-        <p className="text-xs text-muted-foreground"><span className="font-mono">{t.batch_code}</span> · {dateTime(t.starts_at)} – {dateTime(t.ends_at)}</p>
-        {t.status === "UPCOMING" && <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Clock className="size-3" aria-hidden="true" /> Opens soon</p>}
+    <li className="space-y-2 p-4" data-testid="test-item">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="break-words font-medium">{t.title}</p>
+          <p className="text-xs text-muted-foreground"><span className="font-mono">{t.batch.batch_code}</span> · {dateTime(t.opens_at)} – {dateTime(t.closes_at)}</p>
+        </div>
+        <Button asChild size="sm" variant="outline">
+          <Link to={`/student/tests/${t.id}`} aria-label={`Open ${t.title}`}>Open</Link>
+        </Button>
       </div>
-      {/* No Start button yet: taking tests is a later ticket. */}
-      <Badge variant={st.variant}>{st.label}</Badge>
+      <TestStatusCard info={t} compact />
     </li>
   );
 }

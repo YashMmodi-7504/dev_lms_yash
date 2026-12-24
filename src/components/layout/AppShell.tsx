@@ -15,8 +15,9 @@ export function AppShell() {
   if (!user) return null;
   const items = NAV[user.role];
   const home = ROLE_HOME[user.role];
-  // Back is always disabled on the role's own dashboard, whatever the browser history.
-  const backDisabled = pathname.replace(/\/+$/, "") === home;
+  // Back is always disabled on the role's own dashboard, whatever the browser history,
+  // and during an active test attempt (ELAM-194), where leaving goes through the test's own warning.
+  const backDisabled = pathname.replace(/\/+$/, "") === home || /^\/student\/tests\/[^/]+\/attempt\/[^/]+\/?$/.test(pathname);
 
   return (
     <div className="flex min-h-screen bg-muted/40">

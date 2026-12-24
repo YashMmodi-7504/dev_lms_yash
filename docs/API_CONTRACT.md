@@ -1,8 +1,8 @@
 # Edunet Unified LMS: API contract expected by the frontend
 
-> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). Updated 23 Dec 2026 with the admin dashboard and reports (ELAM-179 / ELAM-178, §2.12). If the backend needs a different shape, tell Yash and the frontend will adapt.
+> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). Updated 23 Dec 2026 with the admin dashboard and reports (ELAM-179 / ELAM-178, §2.12), and 24 Dec 2026 with the Epic 3 assessments: tests, test taking, results and retakes (ELAM-192, 194, 195, 196 against APIs ELAM-191, 192, 193, §2.13). If the backend needs a different shape, tell Yash and the frontend will adapt.
 
-This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance), plus the Super Admin dashboard and reports with CSV export (ELAM-179).
+This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance), plus the Super Admin dashboard and reports with CSV export (ELAM-179) and the Epic 3 assessments (trainer tests and results; student tests, test taking, results and retakes).
 
 **Sources (read these if anything here is unclear):**
 
@@ -14,9 +14,10 @@ This document lists every endpoint the frontend calls today, what it sends, what
 | Users and CSV import calls | `src/api/users.ts`, `src/types/users.ts` |
 | Trainer and student calls (Epic 3) | `src/api/trainer.ts`, `src/api/student.ts`, `src/types/learning.ts` |
 | Admin reports and CSV export (ELAM-179) | `src/api/reports.ts`, `src/types/reports.ts` |
+| Assessments: tests, attempts, results, retakes (Epic 3) | `src/api/tests.ts`, `src/types/tests.ts` |
 | Error code names | `src/api/errorCodes.ts` |
 | How refused deletes/archives are explained | `src/lib/lifecycle.ts` |
-| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin), `src/mocks/learningHandlers.ts` (trainer and student), `src/mocks/reportsHandlers.ts` (admin reports) |
+| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin), `src/mocks/learningHandlers.ts` (trainer and student), `src/mocks/reportsHandlers.ts` (admin reports), `src/mocks/testsHandlers.ts` (assessments) |
 
 **Status labels used below:**
 - **Named in Jira**: the ticket names this endpoint.
@@ -199,7 +200,7 @@ If `error_csv_url` is absent, the browser builds the error file itself from the 
 | Method and path | Used by | Request | Success `data` | Errors | Status |
 |---|---|---|---|---|---|
 | `GET /api/student/enrollments` | Dashboard batches (ELAM-58, 208) | none | `[{ batch: LearningBatch, program: { id?, name }, progress_pct?: number|null, attendance_pct?: number|null, min_attendance_pct?, eligibility? }]`. Missing `progress_pct` / `eligibility` → "Not available yet" | — | Path named in Jira (ELAM-210); **per-batch fields assumed** |
-| `GET /api/student/dashboard/summary` | Cards (ELAM-59), upcoming tests and certificates (ELAM-209) | none | `{ total_programs, total_batches, active_batches, closed_batches, upcoming_tests?: [{ id, title, batch_code, starts_at, ends_at, status: "UPCOMING"|"AVAILABLE"|"COMPLETED" }], certificates?: [{ batch_code, program_name?, status: "ELIGIBLE"|"NOT_ELIGIBLE"|"PENDING" }] }`. A missing `upcoming_tests` / `certificates` shows "not available yet" | — | Path named in Jira; **tests and certificates are placeholders — those features don't exist yet** |
+| `GET /api/student/dashboard/summary` | Cards (ELAM-59) and certificates (ELAM-209) | none | `{ total_programs, total_batches, active_batches, closed_batches, certificates?: [{ batch_code, program_name?, status: "ELIGIBLE"|"NOT_ELIGIBLE"|"PENDING" }] }`. A missing `certificates` shows "not available yet". **`upcoming_tests` is no longer read:** the dashboard's upcoming tests now come from `GET /api/student/tests` (§2.13) | — | Path named in Jira; **certificates are placeholders — that feature doesn't exist yet** |
 | `GET /api/student/batches/:id/course` | Course learning (ELAM-62, 63, 217) | none | `{ batch, course: { id, title, description, is_published? }, modules: [{ id, title, sequence_order, material_type: "PDF"|"VIDEO_LINK"|null, material_url: string|null, materials?: [{ type, url, title? }], completed }], progress_pct, completed_count?, total_modules? }`. Modules in server order. `materials` (several per module) wins over the single `material_type`/`material_url` | 409 **`COURSE_NOT_PUBLISHED`** (assumed; `course.is_published: false` is handled the same) → "This course isn't published yet"; 403 (not enrolled); 404 | Named in Jira (ELAM-218); `materials`, counts and the not-published code assumed |
 | `POST /api/student/modules/:id/complete` | Mark as complete (ELAM-216) | none | `{ module_id, completed: true, progress_pct, completed_count?, total_modules? }`. Must be idempotent: a second call returns the same | 403; 404; 409 `COURSE_NOT_PUBLISHED` | Named in Jira (ELAM-218) |
 | `GET /api/student/batches/:id/attendance-summary` | My attendance (ELAM-241) and dashboard | none | `{ batch, min_attendance_pct, present, absent, total_recorded, attendance_pct: number|null, eligibility, sessions?: [{ date, topic, status: "PRESENT"|"ABSENT"|null }] }` | 403; 404 | Named in Jira (ELAM-237); `sessions` optional |
@@ -226,6 +227,38 @@ Everything in this section is **Assumed by frontend — please confirm.** Super 
 - **No data:** `total_batches: 0` and empty or missing `rows` → "No data for this filter".
 - **Download:** the frontend calls the export through its API client (so the `Authorization` header is sent) with `responseType: "blob"` and saves it as `edunet-report-<program|all>-<institution|all>-<YYYYMMDD-HHmm>.csv` (names slugified, local time). `Content-Disposition` is not read.
 - **Filters:** the program and institution lists come from `GET /api/programs` and `GET /api/institutions` and include archived records (marked "(archived)"), so past results can still be reported.
+
+### 2.13 Assessments: tests (ELAM-192 UI / API ELAM-191), test taking (ELAM-194 UI / API ELAM-192), results (ELAM-195 UI / API ELAM-193), retakes (ELAM-196 UI)
+
+> **Jira mix-up:** the ticket titled "Build Test Creation and Scheduling UI" (ELAM-192) carries the backend attempt-lifecycle description and subtasks 261–269, and "Build Student Test Taking UI" (ELAM-194) carries the Epic 4 capstone project-config API (275–279). The frontend was built to the ticket **titles**, using the API specs in ELAM-191, 192 and 193.
+
+**Rules the frontend relies on.** The server decides scores, pass/fail, eligibility, retake eligibility, time left and grading; the browser never recalculates them and shows numbers as sent (`null` → "—"). The student side never receives correct answers, and no student response may contain `correct_option` (the attempt's questions carry only `id`, `text`, `options`). Batch access as in §2.8; a test or attempt that belongs to someone else → **403 `TEST_ACCESS_DENIED`** (assumed name; any 403 works), unknown id → 404.
+
+**Trainer**
+
+| Method and path | Used by | Request | Success `data` | Errors | Status |
+|---|---|---|---|---|---|
+| `GET /api/batches/:id/tests` | Tests list (ELAM-192) | none | `TrainerTest[]` (§3) | 403, 404 | Named in Jira (ELAM-191). **`status` (DRAFT / SCHEDULED / OPEN / CLOSED) assumed** — if missing, the UI derives it for display from `is_published` and the window |
+| `POST /api/batches/:id/tests` | Create (ELAM-192) | `{ title (1–150), question_count (integer ≥ 1), duration_minutes (5–300), opens_at, closes_at }` — ISO date-times; closes after opens; opens not in the past | `TrainerTest` (201), `is_published: false` | 400 `VALIDATION_ERROR` (`details.fields`); 409 `BATCH_CLOSED`; 403; 404 | Named in Jira (ELAM-191) |
+| `PATCH /api/tests/:id/publish` | Publish, after a confirm (ELAM-192) | none | the updated `TrainerTest` | 400 **`INSUFFICIENT_BANK_QUESTIONS`** with `details { required, available }` → "This test needs 20 questions but the bank has 8. Add 12 more…" + **Add questions**; 409 `TEST_ALREADY_PUBLISHED` (assumed); 409 `BATCH_CLOSED`; 403; 404 | Named in Jira (ELAM-191); `details` field names assumed |
+| `GET /api/trainer/tests/:id/results` | Trainer results (ELAM-282, 283) | none | `TrainerTestResults` (§3): `{ test, pass_pct, students: [{ student_id, full_name, email, attempts_used, best_score_pct, passed, last_attempt_at }], summary? }` | 403, 404 | Named in Jira (ELAM-193). **`summary { passed, failed, not_attempted }` assumed** — without it the badges are counted for display |
+| `GET /api/batches/:id/questions` | Bank size and the bank warning on the create form | — | §2.9 | — | Named in Jira (ELAM-251) |
+
+**Student**
+
+| Method and path | Used by | Request | Success `data` | Errors | Status |
+|---|---|---|---|---|---|
+| `GET /api/student/tests` | `/student/tests` and the dashboard's upcoming tests (UPCOMING / OPEN) | none | `StudentTest[]` (§3): test facts + `status` (UPCOMING / OPEN / COMPLETED / CLOSED) + attempt status (`attempts_used`, `max_attempts`, `best_score_pct`, `passed`, `pass_pct`, `can_retake`, `retake_reason`, `in_progress_attempt_id`) | — | **Assumed by frontend — please confirm** |
+| `GET /api/student/tests/:id` | Start page (ELAM-194) | none | one `StudentTest` | 403, 404 | **Assumed by frontend — please confirm** |
+| `POST /api/tests/:id/start` | Start and Retake (ELAM-194, 288) | none | `Attempt` (§3), 201: `{ attempt_id, attempt_number, started_at, duration_minutes, deadline_at?, server_time, questions: [{ id, text, options: { A, B, C, D } }], saved_answers? }` | 409 `TEST_NOT_OPEN` (`details.opens_at`); 409 `TEST_CLOSED`; 409 `ATTEMPT_IN_PROGRESS` (`details.attempt_id` → **Resume**); 403 `ATTENDANCE_BELOW_REQUIREMENT` (`details.attendance_pct`, `min_attendance_pct`); 409 `TEST_ALREADY_PASSED` (assumed); 409 `NO_ATTEMPTS_LEFT` (`details.attempts_used`, `max_attempts`); 500 → Retry | Named in Jira (ELAM-192). **`server_time` and `deadline_at` assumed**; status codes and `details` names assumed |
+| `GET /api/test-attempts/:id` | Runner: resume after refresh or Resume | none | `Attempt` + `status` (IN_PROGRESS / SUBMITTED / AUTO_SUBMITTED); after submit `questions` is empty | 403, 404 | **Assumed by frontend — please confirm** |
+| `PATCH /api/test-attempts/:id/autosave` | Runner: every 30 s and ~1.5 s after a change, never two at once, backoff on failure | `{ answers: [{ question_id, selected_option: "A"|"B"|"C"|"D" }] }` — the full current set | `{ saved_at? }` | 409 `ATTEMPT_TIME_EXPIRED` → "Time is up — your last saved answers were submitted" → results; network / 5xx → "Offline — will retry" | Named in Jira (ELAM-192) |
+| `POST /api/test-attempts/:id/submit` | Submit after a confirm; auto-submit at 00:00 | `{ answers: [...] }` (same shape) | `{ attempt_id, status, submitted_at }` | 409 **`ATTEMPT_TIME_EXPIRED`** → same message → results; 409 `ATTEMPT_ALREADY_SUBMITTED` (assumed) → results; 500 → toast, answers kept, can try again | Named in Jira (ELAM-192) |
+| `GET /api/student/tests/:id/results` | Student results (ELAM-280, 281) and retake status (ELAM-286–289) | none | `StudentTestResults` (§3): `{ test, best_score_pct, passed, pass_pct, attempts: [{ attempt_number, score_pct, correct, total, status, submitted_at }], can_retake?, retake_reason?, attempts_used?, max_attempts?, best_attempt_number? }` | 403, 404 | Named in Jira (ELAM-193). `retake_reason` and `best_attempt_number` assumed |
+
+**Timer.** The countdown runs to `deadline_at`, or to `started_at + duration_minutes` when `deadline_at` is missing. It is corrected for the device clock with `server_time` (offset = `server_time` − local time when the response arrived). Warnings at 5 and 1 minutes left; at 00:00 the runner locks and submits once (the mock accepts a submit up to 15 s after the deadline). The server must grade a timed-out attempt from its last autosave, once.
+
+**"Attempt X of Y".** `X` = `attempts_used` (finished attempts), `Y` = `max_attempts`, both as sent. The mock uses `max_attempts = 1 + program.max_retakes` and pass = best score ≥ `program.pass_pct`.
 
 ---
 
@@ -398,6 +431,57 @@ interface Report {
     certification_pct: number | null;
   }[];
   generated_at?: string;                  // ISO time; shown as "Figures as of …"
+}
+```
+
+### Assessments (Epic 3; see §2.13 for what is named in Jira and what is assumed)
+
+```ts
+type TestState = "DRAFT" | "SCHEDULED" | "OPEN" | "CLOSED";          // trainer view
+type StudentTestStatus = "UPCOMING" | "OPEN" | "COMPLETED" | "CLOSED"; // student view
+type AttemptStatus = "IN_PROGRESS" | "SUBMITTED" | "AUTO_SUBMITTED";
+
+interface TrainerTest {
+  id: number | string; batch_id?: number | string; title: string;
+  question_count: number; duration_minutes: number;
+  opens_at: string; closes_at: string;   // ISO date-times
+  is_published: boolean;
+  status?: TestState;                    // assumed; derived for display when missing
+}
+
+interface StudentTest {
+  id: number | string; title: string;
+  batch: { id: number | string; batch_code: string; program_name?: string; course_title?: string };
+  opens_at: string; closes_at: string; duration_minutes: number; question_count: number;
+  status: StudentTestStatus;
+  attempts_used?: number | null; max_attempts?: number | null;
+  best_score_pct?: number | null; passed?: boolean | null; pass_pct?: number | null;
+  can_retake?: boolean | null; retake_reason?: string | null;   // plain-language reason, shown as sent
+  in_progress_attempt_id?: number | string | null;              // → "Resume"
+}
+
+interface Attempt {
+  attempt_id: number | string; test_id?: number | string; test_title?: string;
+  attempt_number: number; started_at: string; duration_minutes: number;
+  deadline_at?: string; server_time: string;                    // both assumed
+  status?: AttemptStatus;
+  questions: { id: number | string; text: string; options: { A: string; B: string; C: string; D: string } }[]; // never the correct option
+  saved_answers?: { question_id: number | string; selected_option: "A" | "B" | "C" | "D" }[];
+}
+
+interface StudentTestResults {
+  test: { id: number | string; title: string; batch_code?: string; question_count?: number };
+  best_score_pct: number | null; passed: boolean | null; pass_pct: number | null;
+  attempts: { attempt_number: number; score_pct: number | null; correct: number | null; total: number | null; status: AttemptStatus; submitted_at: string | null }[];
+  best_attempt_number?: number | null;
+  // plus the StudentTest attempt-status fields (status, attempts_used, max_attempts, can_retake, retake_reason)
+}
+
+interface TrainerTestResults {
+  test: { id: number | string; title: string; batch_id?: number | string; batch_code?: string; status?: TestState };
+  pass_pct: number | null;
+  students: { student_id: number | string; full_name: string; email: string; attempts_used: number; best_score_pct: number | null; passed: boolean | null /* null = not attempted */; last_attempt_at: string | null }[];
+  summary?: { passed: number; failed: number; not_attempted: number };   // assumed
 }
 ```
 
@@ -679,7 +763,8 @@ POST /api/batches/101/import-students   (multipart, field "file")
 | Admin endpoints without a valid admin token | Would log the user out on 401 | Returns 403 `FORBIDDEN`, never 401 |
 | Login vs user directory | One backend user table | Separate lists. Only deactivation is linked: deactivating a demo login account (Ravi, Priya) makes its login return `AUTH_ACCOUNT_INACTIVE` |
 | Invite delivery | Shows `email_status` as sent | New users start `PENDING` and become `SENT` after about 4 s; emails containing `fail` / `invalid` become `FAILED` |
-| Epic 3 failure switches | — | `localStorage.mockFail` (comma-separated: `trainer-summary`, `trainer-batches`, `sessions`, `session`, `create-session`, `save-attendance`, `attendance-summary`, `questions`, `create-question`, `student-summary`, `student-enrollments`, `course`, `complete-module`, `my-attendance`) → 500 for that endpoint; `localStorage.mockPlaceholders = "off"` drops the placeholder tests and certificates |
+| Epic 3 failure switches | — | `localStorage.mockFail` (comma-separated: `trainer-summary`, `trainer-batches`, `sessions`, `session`, `create-session`, `save-attendance`, `attendance-summary`, `questions`, `create-question`, `student-summary`, `student-enrollments`, `course`, `complete-module`, `my-attendance`) → 500 for that endpoint; `localStorage.mockPlaceholders = "off"` drops the placeholder certificates |
+| Assessments (Epic 3) | Shows the server's status, scores and retake eligibility | `testsHandlers.ts` works them out from the same batches, banks, students, attendance and program rules: max attempts = 1 + `max_retakes`, pass = best ≥ `pass_pct`, deadline = start + duration with a 15 s grace, timed-out attempts graded once from the last autosave. Tests and attempts are kept in `sessionStorage` (`edunet.mock.tests`) so a refresh resumes. Switches: `mockFail` `tests-list`, `test-start`, `autosave` (fails twice, then succeeds), `submit`; `localStorage.mockQuickTestMinutes` sets "Quick check" to N minutes (default 2) |
 | Admin reports (ELAM-179) | Shows the server's numbers | Built from the same seed as the other screens: 5 programs, 6 batches, 49 distinct students; attendance per batch = the trainer attendance summary average (S4F-2026-001 → 77.9%); overall attendance = average over every evaluated student in scope. **Completion and certification are PLACEHOLDER counts per batch until Epic 5.** Switches: `admin-reports` (500), `admin-export` (500), `admin-export-json` (200 with a JSON body), `admin-recent-batches` (`GET /batches` → 500, which also breaks the Batches page) |
 | Uploaded PDFs | Opens `material_url` as given | `/files/…` URLs become small generated PDFs (`blob:` URLs) |
 | CSV test switches | — | File names `server-error.csv` (500), `weird.csv` (unexpected shape), `*legacy*` (older `errors` shape), `*with-url*` / `*broken-url*` (`error_csv_url` that works / 404s) |
@@ -757,3 +842,16 @@ POST /api/batches/101/import-students   (multipart, field "file")
 51. **Breakdown rows:** will `rows` be sent (per batch), and with which fields? Is there paging for large numbers of batches?
 52. **CSV export:** the columns and their order, header names, UTF-8 with or without a BOM (Excel needs a BOM for "—" and Indian names), number format (`77.9` or `77.9%`), and whether errors come back as JSON with an error status.
 53. **Date range:** should the reports and export take `from` / `to` dates (by batch dates or attendance dates)? Not built yet.
+
+**Epic 3 assessments (ELAM-192, 194, 195, 196 against APIs ELAM-191, 192, 193) — please confirm:**
+
+54. **Student test list:** is there a `GET /api/student/tests` (all tests in the student's batches, with status and attempt status), and a `GET /api/student/tests/:id` for one test? The frontend assumes both; the dashboard's upcoming tests use the list.
+55. **Resume:** is there a `GET /api/test-attempts/:id` to reload a running attempt after a refresh (questions + `saved_answers`, no correct options)? Or should `POST /tests/:id/start` return the running attempt instead of 409 `ATTEMPT_IN_PROGRESS`?
+56. **Time fields:** will the start (and resume) response include `server_time` and `deadline_at`? Without `server_time` a wrong device clock shows the wrong time left. What grace period does the server allow after the deadline?
+57. **Refusal codes and statuses:** are they `TEST_NOT_OPEN` (with `details.opens_at`), `TEST_CLOSED`, `NO_ATTEMPTS_LEFT` (`details.attempts_used`, `max_attempts`), `ATTEMPT_IN_PROGRESS` (`details.attempt_id`), `ATTENDANCE_BELOW_REQUIREMENT` (`details.attendance_pct`, `min_attendance_pct`)? Which are 403 and which 409? Is there a code for "already passed" (the mock uses `TEST_ALREADY_PASSED`), and for an already-published test or a second submit (`TEST_ALREADY_PUBLISHED`, `ATTEMPT_ALREADY_SUBMITTED`)? Another user's test or attempt: 403 `TEST_ACCESS_DENIED`?
+58. **"Attempt X of Y":** is Y = 1 + `program.max_retakes`? Does X count finished attempts only, or also the running one? Will the server send `max_attempts`, `attempts_used`, `can_retake` and a reason, so the frontend never works out the limits?
+59. **Per-question review:** should results ever show the questions with the student's answers and the correct ones (after the window closes)? The UI shows scores only, and never shows the questions again after submit.
+60. **Attendance not evaluated:** can a student with **no attendance records yet** (`NOT_EVALUATED`) start a test? The mock lets them; only `BELOW_REQUIREMENT` is refused.
+61. **Trainer status and summary:** will `GET /batches/:id/tests` send `status` (DRAFT / SCHEDULED / OPEN / CLOSED) and `GET /trainer/tests/:id/results` send `summary { passed, failed, not_attempted }`? The UI works both out for display when missing.
+62. **Publish details:** does `INSUFFICIENT_BANK_QUESTIONS` come with `details { required, available }`? Can a published test be edited or unpublished, and are its questions fixed at publish time (the mock takes the first N questions of the bank) or picked per attempt?
+63. **Opening time:** is "opens not in the past" checked by the server too, and with what slack? Can a draft be created on a closed batch (the mock refuses with `BATCH_CLOSED`)?

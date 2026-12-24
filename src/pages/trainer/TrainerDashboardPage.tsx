@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { BarChart3, CheckCircle2, ClipboardCheck, FileQuestion, Layers, Lock, Users } from "lucide-react";
+import { BarChart3, CheckCircle2, ClipboardCheck, FileQuestion, Layers, ListChecks, Lock, Users } from "lucide-react";
 import { useTrainerBatches, useTrainerSummary } from "@/api/trainer";
 import { useAuth } from "@/auth/useAuth";
 import type { LearningBatch } from "@/types/learning";
@@ -11,11 +11,12 @@ import { EmptyState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BatchStatusPill, ListSkeleton, SectionError, SectionTitle, SummaryCard, SummaryCardsSkeleton } from "@/components/learning/shared";
 
-/** The three per-batch pages, reached from the batch list (ELAM-54). */
+/** The per-batch pages, reached from the batch list (ELAM-54; Tests added for ELAM-192). */
 export const trainerBatchLinks = (id: LearningBatch["id"]) => [
   { to: `/trainer/batches/${id}/attendance`, label: "Attendance", icon: ClipboardCheck },
   { to: `/trainer/batches/${id}/attendance-summary`, label: "Attendance summary", icon: BarChart3 },
   { to: `/trainer/batches/${id}/questions`, label: "Question bank", icon: FileQuestion },
+  { to: `/trainer/batches/${id}/tests`, label: "Tests", icon: ListChecks },
 ];
 
 function BatchLinks({ batch }: { batch: LearningBatch }) {
