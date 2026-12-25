@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api, ApiError, http } from "./client";
 import type { EntityId, Trainer } from "@/types/admin";
-import type { ImportResult, ImportRow, ImportRowStatus, User, UserInput, UserListPage, UserListQuery } from "@/types/users";
+import type { BatchRoster, ImportResult, ImportRow, ImportRowStatus, User, UserInput, UserListPage, UserListQuery } from "@/types/users";
 
 /**
  * User directory (ELAM-139 / ELAM-138) and student CSV import (ELAM-137 / ELAM-136).
@@ -13,6 +13,8 @@ const keys = {
   userList: (q: UserListQuery) => ["users", "list", q] as const,
   failedInvites: ["users", "failed-invites"] as const,
   user: (id: EntityId) => ["user", String(id)] as const,
+  // Under ["users"], so every user change (edit, deactivate, resend) refreshes an open roster too.
+  roster: (batchId: EntityId) => ["users", "roster", String(batchId)] as const,
   trainers: ["trainers"] as const,
   // Same keys as api/admin.ts, so the batch screens refresh after an import.
   batches: ["batches"] as const,
@@ -79,6 +81,19 @@ export const useTrainers = () =>
     queryFn: async (): Promise<Trainer[]> =>
       toUserPage(await api.get<unknown>("/users", { role: "TRAINER", is_active: "true", limit: 100 }), { page: 1, limit: 100 }).items
         .map((u) => ({ id: u.id, full_name: u.full_name, email: u.email, is_active: u.is_active })),
+  });
+
+// ---------- Browse by Program roster (ELAM-324) ----------
+/** Assumed: GET /api/batches/:id/roster. Lists are shown exactly as sent. */
+export const useBatchRoster = (batchId: EntityId | undefined) =>
+  useQuery({
+    queryKey: keys.roster(batchId ?? ""),
+    queryFn: async (): Promise<BatchRoster> => {
+      const o = ((await api.get<unknown>(`/batches/${batchId}/roster`)) ?? {}) as Partial<BatchRoster>;
+      if (!o.batch) throw new ApiError(200, "UNEXPECTED_RESPONSE", "The server sent a reply we couldn't read.");
+      return { batch: o.batch, trainers: Array.isArray(o.trainers) ? o.trainers : [], students: Array.isArray(o.students) ? o.students : [] };
+    },
+    enabled: batchId !== undefined && batchId !== "",
   });
 
 // ---------- Student CSV import (ELAM-148–155) ----------

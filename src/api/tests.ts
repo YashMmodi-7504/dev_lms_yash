@@ -2,21 +2,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type { EntityId } from "@/types/admin";
 import type {
-  Attempt, AutosaveResult, SavedAnswer, StudentTest, StudentTestResults, TestInput, TestState, TrainerTest, TrainerTestResults,
+  Attempt, AttemptStatusInfo, AutosaveResult, SavedAnswer, StudentTest, StudentTestResults, StudentTestStatus, TestInput, TrainerTest, TrainerTestResults,
 } from "@/types/tests";
 
 /**
  * Epic 3 assessments (frontend ELAM-192, 194, 195, 196; backend ELAM-191, 192, 193).
- * Named in Jira: POST/GET /api/batches/:id/tests, PATCH /api/tests/:id/publish, POST /api/tests/:id/start,
+ * Named in Jira: POST/GET /api/batches/:id/tests, POST /api/tests/:id/start,
  * PATCH /api/test-attempts/:id/autosave, POST /api/test-attempts/:id/submit, the results endpoints.
  * Assumed by frontend — please confirm: GET /api/student/tests, GET /api/student/tests/:id, GET /api/test-attempts/:id,
  * the response shapes in types/tests.ts and the error codes below.
+ * Removed (ELAM-192 rework, 24 Dec 2026): PATCH /api/tests/:id/publish — tests are published when created, and their
+ * status (SCHEDULED / OPEN / CLOSED) always comes from the server.
  */
 
 /** Error codes the screens explain in plain words. Assumed names unless the backend confirms them. */
 export const TestError = {
   INSUFFICIENT_BANK_QUESTIONS: "INSUFFICIENT_BANK_QUESTIONS",
-  TEST_ALREADY_PUBLISHED: "TEST_ALREADY_PUBLISHED",
   ATTENDANCE_BELOW_REQUIREMENT: "ATTENDANCE_BELOW_REQUIREMENT",
   TEST_NOT_OPEN: "TEST_NOT_OPEN",
   TEST_CLOSED: "TEST_CLOSED",
@@ -38,17 +39,17 @@ export const testKeys = {
 };
 
 /**
- * The status shown for a trainer's test: the server's when sent; otherwise derived for display only from
- * is_published and the window (assumed rule: draft → scheduled → open → closed).
+ * ELAM-275 student label, mapped from two server values only — the test's status and the student's attempt state.
+ * Eligibility, scores and time are never worked out here.
+ *   attempt in progress → Ongoing · a submitted attempt → Completed · otherwise SCHEDULED → Upcoming,
+ *   OPEN → Available, CLOSED → Closed (closed and never attempted).
  */
-export function testState(t: TrainerTest, now = Date.now()): TestState {
-  if (t.status) return t.status;
-  if (!t.is_published) return "DRAFT";
-  const opens = Date.parse(t.opens_at);
-  const closes = Date.parse(t.closes_at);
-  if (Number.isFinite(opens) && now < opens) return "SCHEDULED";
-  if (Number.isFinite(closes) && now >= closes) return "CLOSED";
-  return "OPEN";
+export function studentLabel(info: Pick<AttemptStatusInfo, "test_status" | "attempt_status">): StudentTestStatus {
+  if (info.attempt_status === "IN_PROGRESS") return "ONGOING";
+  if (info.attempt_status === "SUBMITTED") return "COMPLETED";
+  if (info.test_status === "SCHEDULED") return "UPCOMING";
+  if (info.test_status === "OPEN") return "AVAILABLE";
+  return "CLOSED";
 }
 
 // ---------- Trainer (ELAM-191) ----------
@@ -59,14 +60,6 @@ export function useCreateTest(batchId: EntityId) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: TestInput) => api.post<TrainerTest>(`/batches/${batchId}/tests`, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: testKeys.batchTests(batchId) }),
-  });
-}
-
-export function usePublishTest(batchId: EntityId) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (testId: EntityId) => api.patch<TrainerTest>(`/tests/${testId}/publish`),
     onSuccess: () => qc.invalidateQueries({ queryKey: testKeys.batchTests(batchId) }),
   });
 }

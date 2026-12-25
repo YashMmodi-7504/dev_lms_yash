@@ -12,6 +12,11 @@ import { deactivatedEmails, mockFailing } from "./sharedState";
  * State lives in memory and resets on page reload.
  * Test switch (ELAM-179): localStorage.mockFail containing "admin-recent-batches" makes GET /api/batches return 500
  * (the dashboard's Recent batches section; the Batches list page uses the same endpoint, so it fails too).
+ * More switches (ELAM-139 Browse by Program): "browse-programs" → GET /api/programs returns 500;
+ * "batch-roster" → GET /api/batches/:id/roster returns 500.
+ * Browse by Program (assumed): GET /api/batches?program_id= filters by program; GET /api/batches/:id/roster returns
+ * { batch, trainers, students } without Super Admins; GET /api/users?batch_id= is the alternative listing.
+ * Programs 2 (S4F Advanced) and 5 have no batches; Priya (3) and students 100–110 are in several batches.
  *
  * Seed cases:
  * | Seed                                               | Status   | Batches                                   | Lets you test                                   |
@@ -252,7 +257,11 @@ function admin(fn: (args: { request: Request; params: PathParams }) => Response 
   };
 }
 
-const programOut = ({ code_prefix: _p, ...p }: MockProgram): Program => ({ ...p, batch_count: batches.filter((b) => same(b.program_id, p.id)).length });
+const programOut = ({ code_prefix: _p, ...p }: MockProgram): Program => {
+  const own = batches.filter((b) => same(b.program_id, p.id));
+  // institution_count is assumed (ELAM-321): the number of different institutions among the program's batches.
+  return { ...p, batch_count: own.length, institution_count: new Set(own.map((b) => String(b.institution_id))).size };
+};
 const institutionOut = (i: MockInstitution): Institution => ({ ...i, batch_count: batches.filter((b) => same(b.institution_id, i.id)).length });
 const courseOut = ({ modules, ...c }: MockCourse): Course => ({ ...c, module_count: modules.length });
 const batchOut = (b: MockBatch): Batch => ({
@@ -445,7 +454,8 @@ async function importStudents(request: Request, params: PathParams) {
 
 export const adminHandlers = [
   // ---------- Programs ----------
-  http.get("*/api/programs", admin(() => ok(programs.map(programOut)))),
+  http.get("*/api/programs", admin(() =>
+    mockFailing("browse-programs") ? fail(500, "INTERNAL_ERROR", "Something went wrong on the server. Please try again.") : ok(programs.map(programOut)))),
   http.post("*/api/programs", admin(async ({ request }) => {
     const body = (await request.json()) as Omit<Program, "id">;
     if (!body.name?.trim()) return fail(400, "VALIDATION_ERROR", "Program name is required.");
@@ -588,6 +598,9 @@ export const adminHandlers = [
     const activeF = sp.get("is_active");
     const lockedF = sp.get("is_locked");
     const invite = sp.get("email_status");
+    // Assumed alternative to the roster endpoint: ?batch_id= lists the batch's trainer and students.
+    const batchF = sp.get("batch_id");
+    const inBatch = batchF ? byId(batches, batchF) : undefined;
     const limit = Math.min(100, Math.max(1, Number(sp.get("limit")) || 20));
     const page = Math.max(1, Number(sp.get("page")) || 1);
     const list = users
@@ -596,6 +609,7 @@ export const adminHandlers = [
       .filter((u) => !activeF || String(u.is_active) === activeF)
       .filter((u) => !lockedF || String(u.is_locked) === lockedF)
       .filter((u) => !invite || (invite === "NONE" ? u.email_status === null : u.email_status === invite))
+      .filter((u) => !batchF || (!!inBatch && u.role !== "SUPER_ADMIN" && (same(inBatch.trainer_id, u.id) || enrolledIn(inBatch.id).has(u.id))))
       .sort((a, b) => a.full_name.localeCompare(b.full_name) || a.id - b.id);
     return ok({ items: list.slice((page - 1) * limit, page * limit), total: list.length, page, limit });
   })),
@@ -667,8 +681,29 @@ export const adminHandlers = [
   })),
 
   // ---------- Batches ----------
-  http.get("*/api/batches", admin(() =>
-    mockFailing("admin-recent-batches") ? fail(500, "INTERNAL_ERROR", "Something went wrong on the server. Please try again.") : ok(batches.map(batchOut)))),
+  http.get("*/api/batches", admin(({ request }) => {
+    if (mockFailing("admin-recent-batches")) return fail(500, "INTERNAL_ERROR", "Something went wrong on the server. Please try again.");
+    // program_id filter (assumed, ELAM-322/323). The frontend filters again in case a server ignores it.
+    const programF = new URL(request.url).searchParams.get("program_id");
+    return ok(batches.filter((b) => !programF || same(b.program_id, programF)).map(batchOut));
+  })),
+  /**
+   * Batch roster (assumed, ELAM-324): { batch, trainers, students }. Super Admins never appear.
+   * A student enrolled in several batches appears in each roster. mockFail switch: batch-roster.
+   */
+  http.get("*/api/batches/:id/roster", admin(({ params }) => {
+    if (mockFailing("batch-roster")) return fail(500, "INTERNAL_ERROR", "Something went wrong on the server. Please try again.");
+    const b = byId(batches, params.id);
+    if (!b) return notFound("batch");
+    const notAdmin = (u: MockUser) => u.role !== "SUPER_ADMIN";
+    const byName = (a: MockUser, c: MockUser) => a.full_name.localeCompare(c.full_name) || a.id - c.id;
+    const ids = enrolledIn(b.id);
+    return ok({
+      batch: batchOut(b),
+      trainers: users.filter((u) => notAdmin(u) && u.role === "TRAINER" && same(u.id, b.trainer_id)),
+      students: users.filter((u) => notAdmin(u) && u.role === "STUDENT" && ids.has(u.id)).sort(byName),
+    });
+  })),
   http.get("*/api/batches/:id", admin(({ params }) => {
     const b = byId(batches, params.id);
     return b ? ok(batchOut(b)) : notFound("batch");

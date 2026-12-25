@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/states";
 import { ListSkeleton, SectionError } from "@/components/learning/shared";
 import { TestStatusCard } from "@/components/tests/TestStatusCard";
-import { minutes, when } from "@/components/tests/shared";
+import { marksText, minutes, when } from "@/components/tests/shared";
 
 /**
  * ELAM-194 · My tests at /student/tests (assumed GET /api/student/tests): every published test in the student's batches,
@@ -42,6 +42,7 @@ export function TestCard({ t }: { t: StudentTest }) {
         <p className="break-words font-medium">{t.title}</p>
         <p className="text-xs text-muted-foreground">
           <span className="font-mono">{t.batch.batch_code}</span> · {t.question_count} questions · {minutes(t.duration_minutes)}
+          {marksText(t.total_marks) && <span data-testid="total-marks"> · {marksText(t.total_marks)}</span>}
         </p>
         <p className="text-xs text-muted-foreground">{when(t.opens_at)} – {when(t.closes_at)}</p>
       </div>

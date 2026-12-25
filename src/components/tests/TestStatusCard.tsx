@@ -1,4 +1,5 @@
 import { CheckCircle2, Info, RotateCcw } from "lucide-react";
+import { studentLabel } from "@/api/tests";
 import type { AttemptStatusInfo } from "@/types/tests";
 import { cn } from "@/lib/utils";
 import { pct } from "@/components/learning/shared";
@@ -19,7 +20,7 @@ export function TestStatusCard({ info, compact = false, className }: { info: Att
     <div className={cn("rounded-md border bg-muted/30 p-3 text-sm", className)} data-testid="test-status-card">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium" data-testid="attempt-line">{attemptLine}</span>
-        <StudentTestBadge status={info.status} />
+        <StudentTestBadge status={studentLabel(info)} />
         {hasAttempt && <ResultBadge passed={info.passed} />}
       </div>
       {!compact && (

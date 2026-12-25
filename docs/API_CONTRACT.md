@@ -1,6 +1,6 @@
 # Edunet Unified LMS: API contract expected by the frontend
 
-> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). Updated 23 Dec 2026 with the admin dashboard and reports (ELAM-179 / ELAM-178, §2.12), and 24 Dec 2026 with the Epic 3 assessments: tests, test taking, results and retakes (ELAM-192, 194, 195, 196 against APIs ELAM-191, 192, 193, §2.13). If the backend needs a different shape, tell Yash and the frontend will adapt.
+> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). Updated 23 Dec 2026 with the admin dashboard and reports (ELAM-179 / ELAM-178, §2.12), and 24 Dec 2026 with the Epic 3 assessments: tests, test taking, results and retakes (ELAM-192, 194, 195, 196 against APIs ELAM-191, 192, 193, §2.13). Updated 25 Dec 2026 with the user directory's Browse by Program mode (ELAM-139: §2.5 `program_id` filter, §2.6 batch roster) and the test creation rework (ELAM-192: question selection, no publish step, SCHEDULED / OPEN / CLOSED; ELAM-275 student labels, §2.13). If the backend needs a different shape, tell Yash and the frontend will adapt.
 
 This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance), plus the Super Admin dashboard and reports with CSV export (ELAM-179) and the Epic 3 assessments (trainer tests and results; student tests, test taking, results and retakes).
 
@@ -145,6 +145,7 @@ After login the frontend routes by `user.role`: `SUPER_ADMIN` → `/admin`, `TRA
 | Method and path | Used by | Who | Request | Success `data` | Errors | Status |
 |---|---|---|---|---|---|---|
 | `GET /api/batches` | Batch list, ELAM-49 | Super Admin | none (search and filters run in the browser today) | `Batch[]` | — | **Assumed (please confirm)** |
+| `GET /api/batches?program_id=:id` | Users › Browse by Program: institutions and batches of one program (ELAM-322, 323) | Super Admin | query `program_id` | `Batch[]` of that program. **The frontend also filters by `program_id` in the browser**, in case the server ignores the parameter. The institutions level is built from these batches (one card per `institution_id`, with the batch count within the program); code, district and state come from `GET /api/institutions` | — | **Assumed by frontend — please confirm** |
 | `GET /api/batches/:id` | Batch detail page | Super Admin | none | `Batch` | 404 (shows "Batch not found") | Named in Jira |
 | `POST /api/batches` | Create batch, ELAM-50 | Super Admin | `BatchInput` (§3) | `Batch` with a server-generated `batch_code`, `status: "ACTIVE"`, `student_count: 0` | 400 `VALIDATION_ERROR` (missing pick; end date not after start); 409 `ENTITY_ARCHIVED_FOR_NEW_BATCH` (archived program or institution) | Named in Jira |
 | `PUT /api/batches/:id` | Edit batch, ELAM-134 | Super Admin | `BatchInput` (never `batch_code`) | `Batch` (same `batch_code`) | same as create, but keeping the batch's **existing** archived program/institution is allowed; 404 | Named in Jira |
@@ -163,6 +164,7 @@ Every row here is **Assumed by frontend — please confirm**: the ticket names t
 | `POST /api/users` | Create user, ELAM-168 | Super Admin | `UserInput` (§3). `year`, `branch`, `gender` only when `role` is `STUDENT` | `User` (the new user; the UI expects `is_first_login: true` and an `email_status`) | 400 `VALIDATION_ERROR` with `details.fields: { <field>: message }` (shown on each field); 409 `USER_EMAIL_EXISTS` (shown on the email field, also when `details.field = "email"`); 409 `USER_PHONE_EXISTS` (phone field) | **Assumed by frontend — please confirm** |
 | `PUT /api/users/:id` | Edit user, ELAM-169 | Super Admin | `UserInput`; never sends `is_active`, `is_locked`, `is_first_login`, `email_status`, password or attempt fields | `User` | same as create; 403 when changing your own role (the UI also locks the field); 404 | **Assumed by frontend — please confirm** |
 | `PATCH /api/users/:id/deactivate` | Deactivate, ELAM-170 | Super Admin | none | `User` with `is_active: false` (the user stays in the list) | 403 `CANNOT_DEACTIVATE_SELF`; 409 `USER_INACTIVE` (already inactive); 403 `FORBIDDEN`; 404. The dialog shows `message` | **Assumed by frontend — please confirm** |
+| `GET /api/batches/:id/roster` | Users › Browse by Program › batch roster (ELAM-324) | Super Admin | none | `BatchRoster` (§3): `{ batch: Batch, trainers: User[], students: User[] }`. **Super Admins never appear.** A student enrolled in several batches is listed in each batch's roster. Lists are shown as sent (the UI searches the students by name/email in the browser) | 404 → "Batch not found" with a link up one level (also when the batch isn't in the program/institution in the URL); 500 → error with Retry | **Assumed by frontend — please confirm** (alternative the mock also supports: `GET /api/users?batch_id=:id`, the same paged shape as the directory — not used by the UI) |
 | `POST /api/users/:id/resend-invite` | Resend invite, ELAM-174 | Super Admin | none | `User` (or at least `{ email_status }`). If `email_status` comes back `FAILED`, the dialog says the email couldn't be delivered | 409 `USER_INACTIVE`; 404 | **Assumed by frontend — please confirm** |
 
 ### 2.7 Student CSV import: ELAM-137 (API ELAM-136)
@@ -238,17 +240,17 @@ Everything in this section is **Assumed by frontend — please confirm.** Super 
 
 | Method and path | Used by | Request | Success `data` | Errors | Status |
 |---|---|---|---|---|---|
-| `GET /api/batches/:id/tests` | Tests list (ELAM-192) | none | `TrainerTest[]` (§3) | 403, 404 | Named in Jira (ELAM-191). **`status` (DRAFT / SCHEDULED / OPEN / CLOSED) assumed** — if missing, the UI derives it for display from `is_published` and the window |
-| `POST /api/batches/:id/tests` | Create (ELAM-192) | `{ title (1–150), question_count (integer ≥ 1), duration_minutes (5–300), opens_at, closes_at }` — ISO date-times; closes after opens; opens not in the past | `TrainerTest` (201), `is_published: false` | 400 `VALIDATION_ERROR` (`details.fields`); 409 `BATCH_CLOSED`; 403; 404 | Named in Jira (ELAM-191) |
-| `PATCH /api/tests/:id/publish` | Publish, after a confirm (ELAM-192) | none | the updated `TrainerTest` | 400 **`INSUFFICIENT_BANK_QUESTIONS`** with `details { required, available }` → "This test needs 20 questions but the bank has 8. Add 12 more…" + **Add questions**; 409 `TEST_ALREADY_PUBLISHED` (assumed); 409 `BATCH_CLOSED`; 403; 404 | Named in Jira (ELAM-191); `details` field names assumed |
+| `GET /api/batches/:id/tests` | Tests list (ELAM-311) | none | `TrainerTest[]` (§3): `{ id, title, question_count, total_marks?, duration_minutes, open_at, close_at, status }`. **`status` is SCHEDULED / OPEN / CLOSED and is shown exactly as sent** — the browser never works it out (a missing status shows "—") | 403, 404 | Named in Jira (ELAM-191); `status` always being sent and `total_marks` assumed |
+| `POST /api/batches/:id/tests` | Create in the 3-step dialog (ELAM-312–316) | `{ title (1–150), duration_minutes (5–300), open_at, close_at, question_count, question_ids, total_marks? }` — ISO date-times; close after open; open not in the past. **Both `question_count` and `question_ids` are sent** (`question_count` = number of ids); `total_marks` only when the trainer fills it in (positive whole number) | `TrainerTest` (201) with its server `status`. **There is no draft and no publish step: the test is live from creation** and students see it from `open_at` | 400 `VALIDATION_ERROR` with `details.fields` → each message on its step (title/duration/total_marks → step 1, question_ids/question_count → step 2, open_at/close_at → step 3); 400 **`INSUFFICIENT_BANK_QUESTIONS`** → step 2: with `details { required: 3, selected, available }` "A test needs at least 3 questions. You've chosen 2 — choose 1 more.", or with `details { required, available }` and required > available "This test needs N questions but the bank has M" + **Add questions**; 409 `BATCH_CLOSED`; 403; 404; anything else → "Couldn't create the test" (no raw code) | Named in Jira (ELAM-191). **`question_ids`, `total_marks`, the `open_at`/`close_at` names and the minimum of 3 questions are assumed** |
+| ~~`PATCH /api/tests/:id/publish`~~ | **Removed (ELAM-192 rework).** No screen, helper or mock calls it any more; tests are published on creation | — | — | — | Removed |
 | `GET /api/trainer/tests/:id/results` | Trainer results (ELAM-282, 283) | none | `TrainerTestResults` (§3): `{ test, pass_pct, students: [{ student_id, full_name, email, attempts_used, best_score_pct, passed, last_attempt_at }], summary? }` | 403, 404 | Named in Jira (ELAM-193). **`summary { passed, failed, not_attempted }` assumed** — without it the badges are counted for display |
-| `GET /api/batches/:id/questions` | Bank size and the bank warning on the create form | — | §2.9 | — | Named in Jira (ELAM-251) |
+| `GET /api/batches/:id/questions` | Bank size link, and the question checklist in step 2 of the create dialog (text + options A–D; search in the browser). An empty bank → "Add questions first" with a link to the bank | — | §2.9 | — | Named in Jira (ELAM-251) |
 
 **Student**
 
 | Method and path | Used by | Request | Success `data` | Errors | Status |
 |---|---|---|---|---|---|
-| `GET /api/student/tests` | `/student/tests` and the dashboard's upcoming tests (UPCOMING / OPEN) | none | `StudentTest[]` (§3): test facts + `status` (UPCOMING / OPEN / COMPLETED / CLOSED) + attempt status (`attempts_used`, `max_attempts`, `best_score_pct`, `passed`, `pass_pct`, `can_retake`, `retake_reason`, `in_progress_attempt_id`) | — | **Assumed by frontend — please confirm** |
+| `GET /api/student/tests` | `/student/tests` and the dashboard's upcoming tests (labels Upcoming / Available / Ongoing only) | none | `StudentTest[]` (§3): test facts + `total_marks?` + **`test_status` (SCHEDULED / OPEN / CLOSED) + `attempt_status` (IN_PROGRESS / SUBMITTED / null)** + attempt status (`attempts_used`, `max_attempts`, `best_score_pct`, `passed`, `pass_pct`, `can_retake`, `retake_reason`, `in_progress_attempt_id`) | — | **Assumed by frontend — please confirm** |
 | `GET /api/student/tests/:id` | Start page (ELAM-194) | none | one `StudentTest` | 403, 404 | **Assumed by frontend — please confirm** |
 | `POST /api/tests/:id/start` | Start and Retake (ELAM-194, 288) | none | `Attempt` (§3), 201: `{ attempt_id, attempt_number, started_at, duration_minutes, deadline_at?, server_time, questions: [{ id, text, options: { A, B, C, D } }], saved_answers? }` | 409 `TEST_NOT_OPEN` (`details.opens_at`); 409 `TEST_CLOSED`; 409 `ATTEMPT_IN_PROGRESS` (`details.attempt_id` → **Resume**); 403 `ATTENDANCE_BELOW_REQUIREMENT` (`details.attendance_pct`, `min_attendance_pct`); 409 `TEST_ALREADY_PASSED` (assumed); 409 `NO_ATTEMPTS_LEFT` (`details.attempts_used`, `max_attempts`); 500 → Retry | Named in Jira (ELAM-192). **`server_time` and `deadline_at` assumed**; status codes and `details` names assumed |
 | `GET /api/test-attempts/:id` | Runner: resume after refresh or Resume | none | `Attempt` + `status` (IN_PROGRESS / SUBMITTED / AUTO_SUBMITTED); after submit `questions` is empty | 403, 404 | **Assumed by frontend — please confirm** |
@@ -257,6 +259,8 @@ Everything in this section is **Assumed by frontend — please confirm.** Super 
 | `GET /api/student/tests/:id/results` | Student results (ELAM-280, 281) and retake status (ELAM-286–289) | none | `StudentTestResults` (§3): `{ test, best_score_pct, passed, pass_pct, attempts: [{ attempt_number, score_pct, correct, total, status, submitted_at }], can_retake?, retake_reason?, attempts_used?, max_attempts?, best_attempt_number? }` | 403, 404 | Named in Jira (ELAM-193). `retake_reason` and `best_attempt_number` assumed |
 
 **Timer.** The countdown runs to `deadline_at`, or to `started_at + duration_minutes` when `deadline_at` is missing. It is corrected for the device clock with `server_time` (offset = `server_time` − local time when the response arrived). Warnings at 5 and 1 minutes left; at 00:00 the runner locks and submits once (the mock accepts a submit up to 15 s after the deadline). The server must grade a timed-out attempt from its last autosave, once.
+
+**Student labels (ELAM-275).** Mapped in the browser from the two server fields, with no eligibility worked out: `attempt_status` IN_PROGRESS → **Ongoing**; SUBMITTED → **Completed**; otherwise `test_status` SCHEDULED → **Upcoming**, OPEN → **Available**, CLOSED → **Closed** (a closed test the student never attempted). The trainer side keeps Scheduled / Open / Closed. Total marks are shown on the list and the start page when sent.
 
 **"Attempt X of Y".** `X` = `attempts_used` (finished attempts), `Y` = `max_attempts`, both as sent. The mock uses `max_attempts = 1 + program.max_retakes` and pass = best score ≥ `program.pass_pct`.
 
@@ -294,6 +298,7 @@ interface Program {
   cert_template_id: string;                      // reads + sends
   trainer_messaging_enabled: boolean;            // reads + sends (new programs send true)
   batch_count?: number;                          // reads (optional)
+  institution_count?: number;                    // reads (optional, assumed) — Browse by Program cards
   status: "ACTIVE" | "ARCHIVED";                 // reads only
   archived_at: string | null;                    // reads only
   archived_by: string | null;                    // reads only (a display name)
@@ -390,6 +395,9 @@ interface UserInput {    // sends (POST and PUT /api/users)
 
 interface UserListPage { items: User[]; total: number; page: number; limit: number; }
 
+// Assumed by frontend — please confirm (ELAM-324). GET /api/batches/:id/roster
+interface BatchRoster { batch: Batch; trainers: User[]; students: User[]; }   // no Super Admins
+
 // Assumed by frontend — please confirm (ELAM-136). Either `rows` (preferred) or the older `errors`.
 interface ImportResponse {
   total_rows: number;            // required
@@ -437,23 +445,32 @@ interface Report {
 ### Assessments (Epic 3; see §2.13 for what is named in Jira and what is assumed)
 
 ```ts
-type TestState = "DRAFT" | "SCHEDULED" | "OPEN" | "CLOSED";          // trainer view
-type StudentTestStatus = "UPCOMING" | "OPEN" | "COMPLETED" | "CLOSED"; // student view
+type TestState = "SCHEDULED" | "OPEN" | "CLOSED";                     // sent by the server (no DRAFT any more)
+type StudentAttemptState = "IN_PROGRESS" | "SUBMITTED" | null;         // the student's attempt on the test
+type StudentTestStatus = "UPCOMING" | "AVAILABLE" | "ONGOING" | "COMPLETED" | "CLOSED"; // label only, mapped in the browser
 type AttemptStatus = "IN_PROGRESS" | "SUBMITTED" | "AUTO_SUBMITTED";
 
 interface TrainerTest {
   id: number | string; batch_id?: number | string; title: string;
   question_count: number; duration_minutes: number;
-  opens_at: string; closes_at: string;   // ISO date-times
-  is_published: boolean;
-  status?: TestState;                    // assumed; derived for display when missing
+  total_marks?: number | null;           // assumed; shown when sent
+  open_at: string; close_at: string;     // ISO date-times (note: the student shapes use opens_at / closes_at)
+  status?: TestState | null;             // shown as sent; "—" when missing
+}
+
+interface TestInput {                    // POST /api/batches/:id/tests
+  title: string; duration_minutes: number; open_at: string; close_at: string;
+  question_count: number;                // = question_ids.length
+  question_ids: (number | string)[];     // the questions the trainer picked from the bank
+  total_marks?: number;                  // only when filled in
 }
 
 interface StudentTest {
   id: number | string; title: string;
   batch: { id: number | string; batch_code: string; program_name?: string; course_title?: string };
   opens_at: string; closes_at: string; duration_minutes: number; question_count: number;
-  status: StudentTestStatus;
+  total_marks?: number | null;                                  // assumed; shown when sent
+  test_status: TestState; attempt_status?: StudentAttemptState; // replace the old single `status`
   attempts_used?: number | null; max_attempts?: number | null;
   best_score_pct?: number | null; passed?: boolean | null; pass_pct?: number | null;
   can_retake?: boolean | null; retake_reason?: string | null;   // plain-language reason, shown as sent
@@ -474,7 +491,7 @@ interface StudentTestResults {
   best_score_pct: number | null; passed: boolean | null; pass_pct: number | null;
   attempts: { attempt_number: number; score_pct: number | null; correct: number | null; total: number | null; status: AttemptStatus; submitted_at: string | null }[];
   best_attempt_number?: number | null;
-  // plus the StudentTest attempt-status fields (status, attempts_used, max_attempts, can_retake, retake_reason)
+  // plus the StudentTest attempt-status fields (test_status, attempt_status, attempts_used, max_attempts, can_retake, retake_reason)
 }
 
 interface TrainerTestResults {
@@ -852,6 +869,16 @@ POST /api/batches/101/import-students   (multipart, field "file")
 58. **"Attempt X of Y":** is Y = 1 + `program.max_retakes`? Does X count finished attempts only, or also the running one? Will the server send `max_attempts`, `attempts_used`, `can_retake` and a reason, so the frontend never works out the limits?
 59. **Per-question review:** should results ever show the questions with the student's answers and the correct ones (after the window closes)? The UI shows scores only, and never shows the questions again after submit.
 60. **Attendance not evaluated:** can a student with **no attendance records yet** (`NOT_EVALUATED`) start a test? The mock lets them; only `BELOW_REQUIREMENT` is refused.
-61. **Trainer status and summary:** will `GET /batches/:id/tests` send `status` (DRAFT / SCHEDULED / OPEN / CLOSED) and `GET /trainer/tests/:id/results` send `summary { passed, failed, not_attempted }`? The UI works both out for display when missing.
-62. **Publish details:** does `INSUFFICIENT_BANK_QUESTIONS` come with `details { required, available }`? Can a published test be edited or unpublished, and are its questions fixed at publish time (the mock takes the first N questions of the bank) or picked per attempt?
-63. **Opening time:** is "opens not in the past" checked by the server too, and with what slack? Can a draft be created on a closed batch (the mock refuses with `BATCH_CLOSED`)?
+61. **Trainer status and summary:** will `GET /batches/:id/tests` always send `status` (SCHEDULED / OPEN / CLOSED; see 66) and `GET /trainer/tests/:id/results` send `summary { passed, failed, not_attempted }`? The UI works both out for display when missing.
+62. ~~Publish details~~ — superseded by the ELAM-192 rework: there is no publish step (`PATCH /tests/:id/publish` is removed). Can a created test be edited or deleted (not built)?
+63. **Opening time:** is "open not in the past" checked by the server too, and with what slack (the mock allows 2 minutes; the form 1 minute)? A closed batch refuses creation with `BATCH_CLOSED` (the mock).
+
+**ELAM-139 Browse by Program and the ELAM-192 rework (25 Dec 2026) — please confirm:**
+
+64. **Question selection:** does `POST /api/batches/:id/tests` accept `question_ids`, or only `question_count`? The frontend sends **both** (`question_count` = number of ids). If only the count is accepted, which questions does the server pick, and are they fixed for every student?
+65. **Total marks:** is `total_marks` supported? Is it entered by the trainer (the form's optional field) or computed by the server (e.g. 1 per question, or per-question marks)? Is it sent on the trainer list and the student list?
+66. **Status always sent:** will the trainer list always include `status` (SCHEDULED / OPEN / CLOSED), and the student list always include `test_status` and `attempt_status` (IN_PROGRESS / SUBMITTED / null)? The browser no longer works any status out (a missing trainer status shows "—").
+67. **Field names:** the trainer create body and list use `open_at` / `close_at` (from the ticket), while the student shapes use `opens_at` / `closes_at`. Which naming does the backend use — one for both?
+68. **Minimum questions:** the mock refuses fewer than **3** questions with `INSUFFICIENT_BANK_QUESTIONS { required: 3, selected, available }` — **this minimum is assumed**. What is the real minimum (or is it 1), and what `details` come with it?
+69. **Roster endpoint:** is it `GET /api/batches/:id/roster` returning `{ batch, trainers, students }` (Super Admins never included; a student in several batches listed in each), or should the frontend use `GET /api/users?batch_id=` (paged) instead? Are inactive students included (the mock: yes, marked Inactive)?
+70. **Program filter and counts:** does `GET /api/batches` accept `program_id`? Will programs carry `institution_count` (and `batch_count`) for the Browse cards? Is there an institutions-by-program endpoint, or is deriving them from the program's batches right?

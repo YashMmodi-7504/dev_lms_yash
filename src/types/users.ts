@@ -3,7 +3,7 @@
  * Shapes are assumed by the frontend until the backend confirms them.
  * `User` never carries sensitive fields: no password, password hash, temporary password or failed-attempt count.
  */
-import type { EntityId } from "./admin";
+import type { Batch, EntityId } from "./admin";
 import type { Role } from "./auth";
 
 export type EmailStatus = "PENDING" | "SENT" | "FAILED";
@@ -77,4 +77,14 @@ export interface ImportResult {
   /** True when the server listed every row (`rows`), false for the older `errors`-only shape. */
   hasAllRows: boolean;
   error_csv_url?: string;
+}
+
+/**
+ * ELAM-139 Browse by Program roster. Assumed: GET /api/batches/:id/roster → { batch, trainers, students }.
+ * The server leaves Super Admins out; a student in several batches is listed in each roster.
+ */
+export interface BatchRoster {
+  batch: Batch;
+  trainers: User[];
+  students: User[];
 }

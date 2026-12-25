@@ -127,6 +127,8 @@ Every batch has a real list of enrolled students, and its student count is alway
 | **Meera Iyer** | Create a user with `meera.iyer@edunet.org` | "A user with this email already exists" on the email field |
 | **Ravi Trainer**, **Priya Student** (demo logins) | Deactivate, then log out and sign in as them | Login shows "This account has been deactivated" |
 
+**Browse by Program** (`/admin/users?view=browse`, ELAM-139): Programs › Institutions › Batches › roster, each level in the URL (`&program=1&institution=1&batch=101`). Try: *Skills4Future — Foundation Course* → Government College of Engineering, Nagpur (3 batches) and KIT's College of Engineering, Kolhapur (1); *Skills4Future — Advanced Course* and *Digital Literacy Drive 2025* have no batches ("No institutions in this program yet"); *Faculty Development Program 2024* is archived and marked. **Priya Student** is in S4F-2026-001, S4F-2026-003 and AICTE-2025-004, so she appears in each roster; Super Admins never appear. A name in a roster opens the same User Details, and deactivate / resend from the roster refresh it at once.
+
 New users start with invite **Pending** and switch to **Sent** about 4 seconds later (refresh the list to see it). An email containing `fail` or `invalid` gets **Failed**. Apart from the deactivation link above, **login data and directory data are separate in mock mode**: edits in the directory don't change the demo logins.
 
 ### Student CSV import test files
@@ -183,22 +185,21 @@ Example: `localStorage.mockFail = "trainer-summary,student-enrollments"`.
 
 ### Assessments mock data (ELAM-192, 194, 195, 196)
 
-Defined in `src/mocks/testsHandlers.ts`, built on the same batches, question banks, students, attendance and program rules as the other screens. The mock works out everything the real server will: test status, time left (deadline = start + duration, submits accepted up to 15 s late), grading, best score, pass/fail (best ≥ the program's `pass_pct`) and retake eligibility (max attempts = 1 + the program's `max_retakes`; S4F programs → 2 attempts, pass mark 40%). A timed-out attempt is graded once, from its last autosave. Every published test has at least its question count in the batch bank; open tests are only on active batches.
+Defined in `src/mocks/testsHandlers.ts`, built on the same batches, question banks, students, attendance and program rules as the other screens. **There are no drafts and no publish step (ELAM-192 rework):** a test is live from creation, and its status (SCHEDULED / OPEN / CLOSED) is worked out by the mock from `open_at` / `close_at` on every request. Create takes `{ title, duration_minutes, open_at, close_at, question_count, question_ids, total_marks? }`, stores the chosen `question_ids` (students get exactly those), and refuses fewer than **3** questions (an assumed minimum) or more than the bank has with `INSUFFICIENT_BANK_QUESTIONS`. The student list sends `test_status` + `attempt_status`, mapped in the browser to Upcoming / Available / Ongoing / Completed / Closed (ELAM-275). The mock also works out: test status, time left (deadline = start + duration, submits accepted up to 15 s late), grading, best score, pass/fail (best ≥ the program's `pass_pct`) and retake eligibility (max attempts = 1 + the program's `max_retakes`; S4F programs → 2 attempts, pass mark 40%). A timed-out attempt is graded once, from its last autosave. Every test has at least its question count in the batch bank; open tests are only on active batches.
 
 | Batch | Test | State | What to try |
 |---|---|---|---|
-| S4F-2026-001 (bank 8) | Waste management quiz | Draft, 5 questions | Publish → Scheduled |
-| | Full course final exam | Draft, 20 questions | Publish → "Not enough questions in the bank … Add 12 more" + **Add questions** |
-| | Energy basics quiz | Scheduled (opens in 3 days) | Student sees "Not open yet" |
+| S4F-2026-001 (bank 8) | (new) | Create test | Pick 2 questions → "A test needs at least 3 questions… choose 1 more" on the Questions step; pick 3+ → created, badge from the server |
+| | Energy basics quiz | Scheduled (opens in 3 days), 50 marks | Student sees "Upcoming" and "Not open yet" |
 | | Quick check | Open, **2 minutes**, 4 questions | Timer warnings and auto-submit. `localStorage.mockQuickTestMinutes = "1"` makes it 1 minute |
 | | Orientation check | Closed, with results | Trainer results: Passed 21 / Failed 10 / Not attempted 11; Priya 80% |
-| | Green skills mid-term | Open | Priya passed (83.3%) → no retake |
+| | Green skills mid-term | Open, 60 marks | Priya passed (83.3%) → no retake |
 | | Solar energy quiz | Open | Priya failed 1 of 2 (20%) → **Retake** |
 | | Water conservation quiz | Open | Priya used 2 of 2 (0%, then 20%) → "You've used all 2 attempts." |
 | S4F-2026-003 (bank 6) | Digital skills check | Open, 5 questions | Priya's attendance is 25% vs 75% → start refused (`ATTENDANCE_BELOW_REQUIREMENT`) |
-| AICTE-2025-004 (closed) | — | — | "No tests yet", form disabled |
+| AICTE-2025-004 (closed) | — | — | "No tests yet", Create test disabled |
 
-Unlike the other mocks, **tests and attempts are kept in `sessionStorage`** (`edunet.mock.tests`), so refreshing the page resumes the same attempt with its saved answers and running timer, as a real server would. Closing the tab, or a new browser profile, starts again from the seed. To start over in the same tab, run `sessionStorage.removeItem("edunet.mock.tests")` and reload.
+Unlike the other mocks, **tests and attempts are kept in `sessionStorage`** (`edunet.mock.tests.v2`), so refreshing the page resumes the same attempt with its saved answers and running timer, as a real server would. Closing the tab, or a new browser profile, starts again from the seed. To start over in the same tab, run `sessionStorage.removeItem("edunet.mock.tests.v2")` and reload.
 
 ### Admin dashboard and reports mock data (ELAM-179)
 
@@ -223,6 +224,8 @@ Try the filters: *Skills4Future — Foundation Course* → 4 batches; *Governmen
 | `admin-export` | `GET /admin/reports/export.csv` → 500 (toast with Retry) |
 | `admin-export-json` | The export answers 200 with a JSON body instead of a CSV (the page refuses it with a clear message) |
 | `admin-recent-batches` | `GET /batches` → 500 (dashboard Recent batches; the Batches page uses the same endpoint, so it fails too) |
+| `browse-programs` | `GET /programs` → 500 (Users › Browse by Program shows "Couldn't load programs" with Retry; the Programs page fails too) |
+| `batch-roster` | `GET /batches/:id/roster` → 500 (the roster shows its error with Retry) |
 
 ## Jira ticket status
 
@@ -243,7 +246,7 @@ All rows: frontend built against the mock API. They still need checking against 
 | ELAM-14 Batches | ELAM-49, 50, 134, 135 | Batch list with search, status and program filters, create and edit (archived/unpublished/inactive picks excluded for new choices), detail page, delete with guards | `src/pages/admin/batches/` | Frontend done (mock API) |
 | ELAM-137 T15 Student CSV Import UI | ELAM-148–155 | Uploader card on the batch page: drop zone, Choose / Replace / Remove, .csv up to 5 MB, template download; one multipart upload; summary cards and overall status; row results with All / Not imported / Imported tabs and Show more; a CSV of the rejected and duplicate rows (server link or built in the browser); request errors with Retry kept apart from row errors | `src/pages/admin/batches/StudentCsvUploader.tsx`, `src/api/users.ts` | Frontend done (mock API) |
 | ELAM-179 T19 Admin Dashboard and CSV Export UI | (backend ELAM-178; older spec ELAM-31, 84, 85) | `/admin`: six KPI cards from the reports API (totals open Programs, Batches and Students), quick actions that open the list pages ("Programs → New program" …), latest 5 batches with View all, "N invites failed" link; each section loads and fails on its own. `/admin/reports`: program and institution filters (archived marked) kept in the URL, the same six metrics for the filtered scope, sortable and searchable breakdown by batch, Export CSV (same filters, "Preparing…", one request per click, toast with Retry, JSON bodies refused) | `src/pages/admin/dashboard/`, `src/pages/admin/reports/`, `src/components/admin/ReportCards.tsx`, `src/api/reports.ts` | Frontend done (mock API) |
-| ELAM-139 T17 User Directory & Invitation UI | ELAM-164–171, 174, 175 | `/admin/users`: server-side search (300 ms), role / status / lock / invite filters, paging with page size, all kept in the URL; details; create and edit (student fields only for students, protected fields not editable); deactivate; resend invite; invite badges and an "invites failed" chip | `src/pages/admin/users/`, `src/api/users.ts` | Frontend done (mock API) |
+| ELAM-139 T17 User Directory & Invitation UI | ELAM-164–171, 174, 175, 321–324 | `/admin/users` in two modes (All Users / Browse by Program, kept in the URL). **Browse by Program**: program cards (sponsor, Active/Archived, counts) › institutions in the program (code, district/state, batch count) › batches (code, course, dates, trainer, students, Active/Closed) › roster (batch details, Trainers, then Students with search; a name opens User Details; edit / deactivate / resend refresh it), breadcrumbs, "Back to All Users", empty / error / not-found states. **All Users**: server-side search (300 ms), role / status / lock / invite filters, paging with page size, all kept in the URL; details; create and edit (student fields only for students, protected fields not editable); deactivate; resend invite; invite badges and an "invites failed" chip | `src/pages/admin/users/`, `src/api/users.ts` | Frontend done (mock API) |
 
 | **Epic 3 (ELAM-3)** | | | | |
 | ELAM-16 T21 Trainer Dashboard | ELAM-53, 54, 201, 202, 203 | `/trainer`: cards Total assigned / Active / Closed / Enrolled students; batch list (cards on phones, table on desktop) with Attendance, Attendance summary, Question bank and Tests links; each part loads and fails on its own | `src/pages/trainer/TrainerDashboardPage.tsx`, `src/api/trainer.ts` | Frontend done (mock API) |
@@ -252,7 +255,7 @@ All rows: frontend built against the mock API. They still need checking against 
 | ELAM-22 T27 Attendance | ELAM-66, 67, 224, 225, 226, 227 | `/trainer/batches/:id/attendance`: batch picker, sessions (newest first), new session form, student list with search and counts, Present/Absent and mark all, save, unsaved-changes warning, duplicate-date handling, closed batches read-only | `src/pages/trainer/AttendancePage.tsx` | Frontend done (mock API) |
 | ELAM-86 T29 Attendance Tracking | ELAM-232–238, 241 | Trainer `/trainer/batches/:id/attendance-summary` (totals, per-student table sortable by %, minimum, badges, flagged rows and filter); student `/student/batches/:id/attendance` | `src/pages/trainer/AttendanceSummaryPage.tsx`, `src/pages/student/StudentAttendancePage.tsx` | Frontend done (mock API) |
 | ELAM-190 T31 Question Bank | ELAM-247–252 | `/trainer/batches/:id/questions`: add form (A–D, correct option), list with the correct option marked, search | `src/pages/trainer/QuestionBankPage.tsx` | Frontend done (mock API) |
-| ELAM-192 Test Creation and Scheduling UI | (Jira subtasks 261–269 are the backend attempt lifecycle — see the note below) | `/trainer/batches/:id/tests`: batch, program, course and bank size (link to the bank); list with Draft / Scheduled / Open / Closed badges; create form (title, number of questions with a bank warning, duration 5–300, opens / closes) saving a Draft; Publish with a confirm step and a plain-language `INSUFFICIENT_BANK_QUESTIONS` explanation with **Add questions**; View results; closed batches read-only | `src/pages/trainer/TestsPage.tsx`, `src/api/tests.ts`, `src/types/tests.ts` | Frontend done (mock API) |
+| ELAM-192 Test Creation and Scheduling UI | ELAM-311–317 (rework; the older Jira subtasks 261–269 are the backend attempt lifecycle — see the note below) | `/trainer/batches/:id/tests`: list with title, questions, total marks (when sent), duration, open / close and the server's Scheduled / Open / Closed badge (no drafts, no status worked out in the browser); **Create test** in 3 steps — settings (title, duration 5–300, optional total marks), questions picked from the bank (search, Select all / Clear, running count, kept between steps; empty bank → "Add questions first"), schedule and review (open / close, no Publish). Sends `question_count` and `question_ids`; server errors shown on the right step; one request per click. `PATCH /tests/:id/publish` removed everywhere | `src/pages/trainer/TestsPage.tsx`, `src/api/tests.ts`, `src/types/tests.ts` | Frontend done (mock API); ELAM-315 in progress (waiting for ELAM-191) |
 | ELAM-194 Student Test Taking UI | (Jira subtasks 275–279 are the Epic 4 project-config API — see the note below) | `/student/tests` ("My tests"); start page with facts, rules and every refusal explained (attendance, not open, closed, no attempts left, in progress → Resume); runner `/student/tests/:id/attempt/:attemptId`: one question at a time, A–D, Prev/Next, palette, mark for review, server-corrected countdown with 5- and 1-minute warnings and auto-submit, autosave (30 s + after changes, never two at once, offline retry), submit with an unanswered count, resume after refresh, leave warning | `src/pages/student/tests/`, `src/components/tests/` | Frontend done (mock API) |
 | ELAM-195 Results | ELAM-280, 281, 282, 283, 284, 285 | Student `/student/tests/:id/results`: latest score, best score with Pass/Fail against the pass mark, attempt history with the best highlighted. Trainer `/trainer/tests/:id/results`: Passed / Failed / Not attempted counts, table with search, sort by score and badges | `src/pages/student/tests/StudentTestResultsPage.tsx`, `src/pages/trainer/TrainerTestResultsPage.tsx` | Frontend done (mock API); ELAM-284 in progress (waiting for the real APIs) |
 | ELAM-196 Retakes | ELAM-286, 287, 288, 289, 290 | `TestStatusCard` ("Attempt X of Y", status, attempts used and allowed, previous best, retake eligibility and reason — all from the server) on the list, start page, results and dashboard; Retake only when the server allows it (one request); not-eligible reasons with the button hidden | `src/components/tests/TestStatusCard.tsx`, `src/components/tests/StartAttemptButton.tsx` | Frontend done (mock API); ELAM-288 in progress (waiting for the real APIs) |
@@ -277,13 +280,13 @@ From `src/routes/router.tsx`. Unbuilt screens show a friendly "Coming soon" card
 | `/admin/institutions` | Super Admin | Built |
 | `/admin/courses`, `/admin/courses/:id` | Super Admin | Built |
 | `/admin/batches`, `/admin/batches/:id` | Super Admin | Built (the detail page includes student CSV import) |
-| `/admin/users` | Super Admin | Built (`?q=&role=&is_active=&is_locked=&email_status=&page=&limit=&user=`) |
+| `/admin/users` | Super Admin | Built (All Users: `?q=&role=&is_active=&is_locked=&email_status=&page=&limit=&user=`; Browse by Program: `?view=browse&program=&institution=&batch=&user=`) |
 | `/admin/reports` | Super Admin | Built (`?program_id=&institution_id=`; Export CSV) |
 | `/trainer` | Trainer | Built (dashboard) |
 | `/trainer/batches/:id/attendance` (`?session=`) | Trainer | Built |
 | `/trainer/batches/:id/attendance-summary` (`?flagged=1`) | Trainer | Built |
 | `/trainer/batches/:id/questions` | Trainer | Built |
-| `/trainer/batches/:id/tests` | Trainer | Built (create, publish, results links) |
+| `/trainer/batches/:id/tests` | Trainer | Built (3-step create, results links; no publish step) |
 | `/trainer/tests/:id/results` | Trainer | Built |
 | `/trainer/attendance`, `/trainer/attendance-summary`, `/trainer/questions`, `/trainer/tests` | Trainer | Menu entries: open that page for the first active batch |
 | `/trainer/batches/:id/project`, `/projects` | Trainer | Coming soon |
@@ -417,6 +420,15 @@ This is a summary. **The full contract is in [`docs/API_CONTRACT.md`](docs/API_C
 5. Should results ever include a per-question review?
 6. Can a student with **no attendance records yet** (`NOT_EVALUATED`) start a test?
 7. Will the server send the trainer `status` per test and the results `summary` counts?
+
+**Questions from Browse by Program and the test creation rework (ELAM-139, ELAM-192, ELAM-275)** (contract §2.5, §2.6, §2.13; questions 64–70 in §8):
+1. Does create accept `question_ids`, or only `question_count`? (The frontend sends both.)
+2. Is `total_marks` supported, and is it entered by the trainer or computed by the server?
+3. Will the trainer `status` and the student `test_status` / `attempt_status` always be sent?
+4. `open_at` / `close_at` (trainer create and list) vs `opens_at` / `closes_at` (student shapes): which naming is right?
+5. The minimum number of questions per test: the mock assumes **3**.
+6. The roster: `GET /api/batches/:id/roster` → `{ batch, trainers, students }`, or `GET /api/users?batch_id=`?
+7. Does `GET /api/batches` accept `program_id`, and will programs carry `institution_count`?
 
 ## Not in scope right now
 
