@@ -8,7 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ListSkeleton, SectionError } from "@/components/learning/shared";
 import { StartAttemptButton } from "@/components/tests/StartAttemptButton";
 import { TestStatusCard } from "@/components/tests/TestStatusCard";
-import { Fact, minutes, TestAccessState, when } from "@/components/tests/shared";
+import { Fact, marksText, minutes, TestAccessState, when } from "@/components/tests/shared";
 
 const RULES = [
   "You can have one attempt open at a time.",
@@ -46,6 +46,7 @@ export function TestStartPage() {
               <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <Fact label="Questions"><span data-testid="test-questions">{t.question_count}</span></Fact>
                 <Fact label="Duration">{minutes(t.duration_minutes)}</Fact>
+                {marksText(t.total_marks) && <Fact label="Total marks"><span data-testid="total-marks">{t.total_marks}</span></Fact>}
                 <Fact label="Opens">{when(t.opens_at)}</Fact>
                 <Fact label="Closes">{when(t.closes_at)}</Fact>
               </dl>
@@ -70,17 +71,17 @@ export function TestStartPage() {
                     <Link to={`/student/tests/${t.id}/attempt/${t.in_progress_attempt_id}`}><PlayCircle aria-hidden="true" /> Resume test</Link>
                   </Button>
                 </div>
-              ) : t.status === "UPCOMING" ? (
+              ) : t.test_status === "SCHEDULED" ? (
                 <Alert>
                   <CalendarClock />
                   <AlertTitle>Not open yet</AlertTitle>
                   <AlertDescription>This test opens on {when(t.opens_at)}.</AlertDescription>
                 </Alert>
-              ) : t.status === "OPEN" && used === 0 ? (
+              ) : t.test_status === "OPEN" && used === 0 ? (
                 <StartAttemptButton testId={t.id} testTitle={t.title} />
               ) : used > 0 && t.can_retake ? (
                 <StartAttemptButton testId={t.id} testTitle={t.title} retake />
-              ) : t.status === "CLOSED" && used === 0 ? (
+              ) : t.test_status === "CLOSED" && used === 0 ? (
                 <Alert>
                   <Clock />
                   <AlertTitle>This test has closed</AlertTitle>

@@ -150,6 +150,17 @@ export function useReorderModules(courseId: EntityId) {
 // ---------- Batches (ELAM-14 / ELAM-13) ----------
 export const useBatches = () => useQuery({ queryKey: keys.batches, queryFn: () => api.get<Batch[]>("/batches") });
 
+/**
+ * ELAM-322/323: the batches of one program (GET /api/batches?program_id=). The list is also filtered here by
+ * program_id in case the server ignores the filter (assumed until the backend confirms it).
+ */
+export const useProgramBatches = (programId: EntityId | undefined) =>
+  useQuery({
+    queryKey: [...keys.batches, "program", String(programId ?? "")],
+    queryFn: async () => (await api.get<Batch[]>("/batches", { program_id: programId })).filter((b) => String(b.program_id) === String(programId)),
+    enabled: programId !== undefined && programId !== "",
+  });
+
 export const useBatch = (id: EntityId) => useQuery({ queryKey: keys.batch(id), queryFn: () => api.get<Batch>(`/batches/${id}`) });
 
 export function useSaveBatch() {

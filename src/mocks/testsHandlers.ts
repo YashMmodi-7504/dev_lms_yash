@@ -14,14 +14,19 @@ import { mockFailing } from "./sharedState";
  * - Deadline = start + duration. Submits are accepted until 15 s after the deadline; later ones get
  *   409 ATTEMPT_TIME_EXPIRED and the attempt is graded from its last autosave. A timed-out attempt is graded once only.
  * - Grading compares stored answers with the bank's correct options; the student side never receives them.
- * - Publishing takes the first N questions of the batch bank; a published test always has enough bank questions.
+ * - No drafts and no publishing (ELAM-192 rework): a test is live as soon as it's created. Its status is worked out
+ *   here on every fetch from open_at / close_at: SCHEDULED before open_at, OPEN until close_at, then CLOSED.
+ * - Create (POST /batches/:id/tests) takes { title, duration_minutes, open_at, close_at, question_ids?, question_count?,
+ *   total_marks? }. The chosen question_ids are stored and are what students get. Fewer than MIN_QUESTIONS (3, assumed)
+ *   questions, or more than the bank holds → 400 INSUFFICIENT_BANK_QUESTIONS with details { required, selected?, available }.
+ * - Student list items carry test_status (the test's status) and attempt_status (IN_PROGRESS / SUBMITTED / null);
+ *   the browser maps those to Upcoming / Available / Ongoing / Completed / Closed (ELAM-275).
  * - Start is refused, in this order: TEST_NOT_OPEN, TEST_CLOSED, ATTEMPT_IN_PROGRESS (details.attempt_id),
  *   ATTENDANCE_BELOW_REQUIREMENT (details.attendance_pct, min_attendance_pct; NOT_EVALUATED may start),
  *   TEST_ALREADY_PASSED, NO_ATTEMPTS_LEFT (details.attempts_used, max_attempts).
  *
  * Seed (Ravi Trainer's batches; Priya Student is in S4F-2026-001 and S4F-2026-003):
- * - S4F-2026-001 (bank 8): "Waste management quiz" draft (5 q, can be published); "Full course final exam" draft
- *   (20 q → INSUFFICIENT_BANK_QUESTIONS); "Energy basics quiz" scheduled; "Quick check" open, 2 minutes (timer tests);
+ * - S4F-2026-001 (bank 8): "Energy basics quiz" scheduled; "Quick check" open, 2 minutes (timer tests);
  *   "Orientation check" closed with results; "Green skills mid-term" open, Priya passed (no retake);
  *   "Solar energy quiz" open, Priya failed 1 of 2 (retake allowed); "Water conservation quiz" open, Priya used 2 of 2.
  * - S4F-2026-003 (bank 6): "Digital skills check" open, 5 q — Priya's attendance there is 25% (< 75%), so start is refused.
@@ -34,7 +39,7 @@ import { mockFailing } from "./sharedState";
  *   submit     → POST /test-attempts/:id/submit returns 500
  * localStorage.mockQuickTestMinutes = "1" makes "Quick check" last 1 minute (any whole number of minutes works).
  *
- * Unlike the other mocks, tests and attempts are kept in sessionStorage ("edunet.mock.tests"), so refreshing the page
+ * Unlike the other mocks, tests and attempts are kept in sessionStorage ("edunet.mock.tests.v2"), so refreshing the page
  * resumes the same attempt, as a real server would. Closing the tab (or a new browser context) starts from the seed again.
  */
 
@@ -50,8 +55,9 @@ interface MockTest {
   duration_minutes: number;
   opens_at: number;
   closes_at: number;
-  is_published: boolean;
-  /** Bank question ids taken at publish time. */
+  /** Optional (assumed): echoed back when the trainer sends it. */
+  total_marks?: number;
+  /** The questions students get: chosen by the trainer, or the first N of the bank for seeded tests. */
   question_ids: number[];
   quick?: boolean;
 }
@@ -72,6 +78,8 @@ interface MockAttempt {
 }
 
 const GRACE_MS = 15_000;
+/** Assumed server rule: a test needs at least this many questions. */
+const MIN_QUESTIONS = 3;
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 const same = (a: unknown, b: unknown) => String(a) === String(b);
@@ -111,12 +119,11 @@ const tests: MockTest[] = [];
 const attempts: MockAttempt[] = [];
 const findTest = (id: unknown) => tests.find((t) => same(t.id, id));
 
-function addTest(batchId: number, title: string, n: number, duration: number, opensIn: number, closesIn: number, published: boolean, quick = false) {
+function addTest(batchId: number, title: string, n: number, duration: number, opensIn: number, closesIn: number, quick = false) {
   const t: MockTest = {
     id: ++nextTestId, batch_id: batchId, title, question_count: n, duration_minutes: duration,
-    opens_at: t0 + opensIn, closes_at: t0 + closesIn, is_published: published, question_ids: [], quick,
+    opens_at: t0 + opensIn, closes_at: t0 + closesIn, question_ids: bankOf(batchId).slice(0, n).map((q) => q.id), quick,
   };
-  if (published) t.question_ids = bankOf(batchId).slice(0, n).map((q) => q.id);
   tests.push(t);
   return t;
 }
@@ -141,15 +148,14 @@ function seedAttempt(t: MockTest, studentId: number, correct: number, daysAgo: n
 
 const S4F = 101;
 const S4F3 = 106;
-addTest(S4F, "Waste management quiz", 5, 20, 2 * DAY, 9 * DAY, false);
-addTest(S4F, "Full course final exam", 20, 60, 14 * DAY, 21 * DAY, false);
-addTest(S4F, "Energy basics quiz", 5, 15, 3 * DAY, 10 * DAY, true);
-addTest(S4F, "Quick check", 4, 2, -1 * DAY, 30 * DAY, true, true);
-const orientation = addTest(S4F, "Orientation check", 5, 15, -60 * DAY, -50 * DAY, true);
-const midterm = addTest(S4F, "Green skills mid-term", 6, 30, -10 * DAY, 20 * DAY, true);
-const solar = addTest(S4F, "Solar energy quiz", 5, 20, -7 * DAY, 20 * DAY, true);
-const water = addTest(S4F, "Water conservation quiz", 5, 20, -14 * DAY, 20 * DAY, true);
-addTest(S4F3, "Digital skills check", 5, 20, -2 * DAY, 25 * DAY, true);
+addTest(S4F, "Energy basics quiz", 5, 15, 3 * DAY, 10 * DAY).total_marks = 50;
+addTest(S4F, "Quick check", 4, 2, -1 * DAY, 30 * DAY, true);
+const orientation = addTest(S4F, "Orientation check", 5, 15, -60 * DAY, -50 * DAY);
+const midterm = addTest(S4F, "Green skills mid-term", 6, 30, -10 * DAY, 20 * DAY);
+midterm.total_marks = 60;
+const solar = addTest(S4F, "Solar energy quiz", 5, 20, -7 * DAY, 20 * DAY);
+const water = addTest(S4F, "Water conservation quiz", 5, 20, -14 * DAY, 20 * DAY);
+addTest(S4F3, "Digital skills check", 5, 20, -2 * DAY, 25 * DAY);
 
 // Priya (3)
 seedAttempt(orientation, 3, 4, 55); // 80% → passed (closed test)
@@ -166,7 +172,7 @@ for (let id = 100; id <= 140; id++) {
 for (let id = 100; id <= 112; id++) seedAttempt(midterm, id, id % 3 === 0 ? 1 : 4, 7);
 
 // ---------- keep tests and attempts across a refresh (sessionStorage) ----------
-const STORE = "edunet.mock.tests";
+const STORE = "edunet.mock.tests.v2"; // v2: no drafts or is_published (ELAM-192 rework)
 type Stored = { tests: MockTest[]; attempts: (Omit<MockAttempt, "answers"> & { answers: [number, Option][] })[]; nextTestId: number; nextAttemptId: number };
 function persist() {
   try {
@@ -222,11 +228,7 @@ function studentView(t: MockTest, studentId: number) {
   const isOpen = now >= t.opens_at && now <= t.closes_at;
   const att = attendanceOf(b, studentId);
   const used = done.length + (running ? 1 : 0);
-
-  let status: "UPCOMING" | "OPEN" | "COMPLETED" | "CLOSED";
-  if (now < t.opens_at) status = "UPCOMING";
-  else if (isOpen) status = passed || used >= max ? "COMPLETED" : "OPEN";
-  else status = done.length ? "COMPLETED" : "CLOSED";
+  const attempt_status = running ? "IN_PROGRESS" : done.length ? "SUBMITTED" : null;
 
   let can_retake = false;
   let retake_reason: string;
@@ -242,7 +244,7 @@ function studentView(t: MockTest, studentId: number) {
     id: t.id, title: t.title,
     batch: { id: b.id, batch_code: b.batch_code, program_name: o.program_name, course_title: o.course_title },
     opens_at: iso(t.opens_at), closes_at: iso(t.closes_at), duration_minutes: durationOf(t), question_count: t.question_count,
-    status, pass_pct: pass, attempts_used: used, max_attempts: max, best_score_pct: best, passed,
+    total_marks: t.total_marks ?? null, test_status: statusOf(t), attempt_status, pass_pct: pass, attempts_used: used, max_attempts: max, best_score_pct: best, passed,
     can_retake: done.length > 0 ? can_retake : false, retake_reason, in_progress_attempt_id: running?.id ?? null,
   };
 }
@@ -266,12 +268,15 @@ function attemptOut(a: MockAttempt) {
   };
 }
 
+/** The test's status, worked out by the "server" from its window on every fetch. */
+function statusOf(t: MockTest, now = Date.now()): "SCHEDULED" | "OPEN" | "CLOSED" {
+  return now < t.opens_at ? "SCHEDULED" : now <= t.closes_at ? "OPEN" : "CLOSED";
+}
+
 function trainerTestOut(t: MockTest) {
-  const now = Date.now();
-  const status = !t.is_published ? "DRAFT" : now < t.opens_at ? "SCHEDULED" : now <= t.closes_at ? "OPEN" : "CLOSED";
   return {
-    id: t.id, batch_id: t.batch_id, title: t.title, question_count: t.question_count, duration_minutes: durationOf(t),
-    opens_at: iso(t.opens_at), closes_at: iso(t.closes_at), is_published: t.is_published, status,
+    id: t.id, batch_id: t.batch_id, title: t.title, question_count: t.question_count, total_marks: t.total_marks ?? null,
+    duration_minutes: durationOf(t), open_at: iso(t.opens_at), close_at: iso(t.closes_at), status: statusOf(t),
   };
 }
 
@@ -281,10 +286,10 @@ function ownBatch(me: User, id: unknown): SeedBatch | Response {
   if (!b) return fail(404, "NOT_FOUND", "That batch doesn't exist.");
   return same(b.trainer_id, me.id) ? b : fail(403, "BATCH_ACCESS_DENIED", "You don't have access to this batch.");
 }
-/** A published test in one of the student's batches, or the 404/403 response. */
+/** A test in one of the student's batches, or the 404/403 response. */
 function studentTest(me: User, id: unknown): MockTest | Response {
   const t = findTest(id);
-  if (!t || !t.is_published) return fail(404, "NOT_FOUND", "That test doesn't exist.");
+  if (!t) return fail(404, "NOT_FOUND", "That test doesn't exist.");
   return seed.enrolledIn(t.batch_id).has(me.id) ? t : fail(403, "TEST_ACCESS_DENIED", "You don't have access to this test.");
 }
 /** The student's own attempt, or the 404/403 response. */
@@ -329,38 +334,41 @@ export const testsHandlers = [
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const fields: Record<string, string> = {};
     const title = String(body.title ?? "").trim();
-    const n = Number(body.question_count);
     const dur = Number(body.duration_minutes);
-    const opens = Date.parse(String(body.opens_at ?? ""));
-    const closes = Date.parse(String(body.closes_at ?? ""));
+    const opens = Date.parse(String(body.open_at ?? ""));
+    const closes = Date.parse(String(body.close_at ?? ""));
+    const marks = body.total_marks === undefined || body.total_marks === null ? undefined : Number(body.total_marks);
     if (!title || title.length > 150) fields.title = "Title is required (up to 150 characters).";
-    if (!Number.isInteger(n) || n < 1) fields.question_count = "Number of questions must be a whole number of at least 1.";
     if (!Number.isInteger(dur) || dur < 5 || dur > 300) fields.duration_minutes = "Duration must be 5 to 300 minutes.";
-    if (!Number.isFinite(opens)) fields.opens_at = "Opening time is required.";
-    else if (opens < Date.now() - 2 * MIN) fields.opens_at = "The opening time can't be in the past.";
-    if (!Number.isFinite(closes) || (Number.isFinite(opens) && closes <= opens)) fields.closes_at = "The closing time must be after the opening time.";
+    if (marks !== undefined && (!Number.isInteger(marks) || marks < 1)) fields.total_marks = "Total marks must be a whole number of at least 1.";
+    if (!Number.isFinite(opens)) fields.open_at = "Opening time is required.";
+    else if (opens < Date.now() - 2 * MIN) fields.open_at = "The opening time can't be in the past.";
+    if (!Number.isFinite(closes)) fields.close_at = "Closing time is required.";
+    else if (Number.isFinite(opens) && closes <= opens) fields.close_at = "The closing time must be after the opening time.";
+
+    // Questions: the chosen ids win; question_count alone takes the first N of the bank.
+    const bank = bankOf(b.id);
+    const ids = Array.isArray(body.question_ids) ? [...new Set(body.question_ids.map(Number))] : null;
+    const count = body.question_count === undefined ? undefined : Number(body.question_count);
+    if (ids && ids.some((qid) => !bank.some((q) => q.id === qid))) fields.question_ids = "Some of the chosen questions aren't in this batch's question bank.";
+    if (ids && count !== undefined && count !== ids.length) fields.question_count = "The number of questions doesn't match the questions chosen.";
+    if (!ids && (count === undefined || !Number.isInteger(count) || count < 1)) fields.question_count = "Choose the questions for this test.";
     if (Object.keys(fields).length) return fail(400, "VALIDATION_ERROR", Object.values(fields)[0], { fields });
-    const t: MockTest = { id: ++nextTestId, batch_id: Number(b.id), title, question_count: n, duration_minutes: dur, opens_at: opens, closes_at: closes, is_published: false, question_ids: [] };
+
+    const n = ids ? ids.length : count!;
+    if (n < MIN_QUESTIONS) {
+      return fail(400, "INSUFFICIENT_BANK_QUESTIONS", `A test needs at least ${MIN_QUESTIONS} questions.`, { required: MIN_QUESTIONS, selected: n, available: bank.length });
+    }
+    if (n > bank.length) {
+      return fail(400, "INSUFFICIENT_BANK_QUESTIONS", `This test needs ${n} questions but the bank has ${bank.length}.`, { required: n, available: bank.length });
+    }
+    const t: MockTest = {
+      id: ++nextTestId, batch_id: Number(b.id), title, question_count: n, duration_minutes: dur, opens_at: opens, closes_at: closes,
+      question_ids: ids ?? bank.slice(0, n).map((q) => q.id), ...(marks !== undefined ? { total_marks: marks } : {}),
+    };
     tests.push(t);
     persist();
     return ok(trainerTestOut(t), 201);
-  }, 500)),
-
-  http.patch("*/api/tests/:id/publish", as("TRAINER", ({ me, params }) => {
-    const t = findTest(params.id);
-    if (!t) return fail(404, "NOT_FOUND", "That test doesn't exist.");
-    const b = ownBatch(me, t.batch_id);
-    if (b instanceof Response) return b;
-    if (b.status === "CLOSED") return fail(409, "BATCH_CLOSED", "This batch is closed.");
-    if (t.is_published) return fail(409, "TEST_ALREADY_PUBLISHED", "This test is already published.");
-    const bank = bankOf(b.id);
-    if (bank.length < t.question_count) {
-      return fail(400, "INSUFFICIENT_BANK_QUESTIONS", `This test needs ${t.question_count} questions but the bank has ${bank.length}.`, { required: t.question_count, available: bank.length });
-    }
-    t.is_published = true;
-    t.question_ids = bank.slice(0, t.question_count).map((q) => q.id);
-    persist();
-    return ok(trainerTestOut(t));
   }, 500)),
 
   // ===== Trainer: results (ELAM-193) =====
@@ -380,7 +388,7 @@ export const testsHandlers = [
         return { student_id: u.id, full_name: u.full_name, email: u.email, attempts_used: done.length, best_score_pct: best, passed: best === null ? null : best >= pass, last_attempt_at: last ? iso(last) : null };
       });
     return ok({
-      test: { id: t.id, title: t.title, batch_id: b.id, batch_code: b.batch_code, question_count: t.question_count, status: trainerTestOut(t).status },
+      test: { id: t.id, title: t.title, batch_id: b.id, batch_code: b.batch_code, question_count: t.question_count, status: statusOf(t) },
       pass_pct: pass,
       students,
       summary: {
@@ -394,7 +402,7 @@ export const testsHandlers = [
   // ===== Student: tests (assumed list and detail) =====
   http.get("*/api/student/tests", as("STUDENT", ({ me }) => {
     if (mockFailing("tests-list")) return serverError();
-    const mine = tests.filter((t) => t.is_published && seed.enrolledIn(t.batch_id).has(me.id)).sort((x, y) => x.opens_at - y.opens_at);
+    const mine = tests.filter((t) => seed.enrolledIn(t.batch_id).has(me.id)).sort((x, y) => x.opens_at - y.opens_at);
     return ok(mine.map((t) => studentView(t, me.id)));
   })),
 
@@ -477,10 +485,10 @@ export const testsHandlers = [
     const done = finished(attemptsOf(t, me.id));
     const bestAttempt = done.reduce<MockAttempt | undefined>((x, a) => (!x || (a.score_pct ?? 0) > (x.score_pct ?? 0) ? a : x), undefined);
     return ok({
-      test: { id: t.id, title: t.title, batch_code: v.batch.batch_code, question_count: t.question_count },
+      test: { id: t.id, title: t.title, batch_code: v.batch.batch_code, question_count: t.question_count, total_marks: t.total_marks ?? null },
       best_score_pct: v.best_score_pct, passed: v.passed, pass_pct: v.pass_pct, best_attempt_number: bestAttempt?.attempt_number ?? null,
       attempts: done.map((a) => ({ attempt_number: a.attempt_number, score_pct: a.score_pct ?? null, correct: a.correct ?? null, total: a.total ?? null, status: a.status, submitted_at: a.submitted_at ? iso(a.submitted_at) : null })),
-      status: v.status, attempts_used: v.attempts_used, max_attempts: v.max_attempts, can_retake: v.can_retake, retake_reason: v.retake_reason,
+      test_status: v.test_status, attempt_status: v.attempt_status, attempts_used: v.attempts_used, max_attempts: v.max_attempts, can_retake: v.can_retake, retake_reason: v.retake_reason,
     });
   })),
 ];

@@ -75,7 +75,15 @@ export function StudentTestResultsPage() {
           {/* ELAM-286–289 */}
           <Card>
             <CardContent className="space-y-3 pt-6">
-              <TestStatusCard info={{ status: r.status ?? "COMPLETED", ...r, best_score_pct: r.best_score_pct, passed: r.passed, pass_pct: r.pass_pct }} />
+              <TestStatusCard
+                info={{
+                  ...r,
+                  // The server's values; if it leaves them out, the attempts listed here are the submitted ones.
+                  test_status: r.test_status ?? "CLOSED",
+                  attempt_status: r.attempt_status !== undefined ? r.attempt_status : r.attempts.length ? "SUBMITTED" : null,
+                  best_score_pct: r.best_score_pct, passed: r.passed, pass_pct: r.pass_pct,
+                }}
+              />
               {r.can_retake ? (
                 <StartAttemptButton testId={id} testTitle={r.test.title} retake />
               ) : (

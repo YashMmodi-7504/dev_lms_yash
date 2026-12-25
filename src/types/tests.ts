@@ -11,37 +11,51 @@ import type { EntityId } from "./admin";
 import type { OptionKey } from "./learning";
 
 // ---------- Trainer: tests per batch (ELAM-191 API, ELAM-192 UI) ----------
-/** Display status. Sent by the server if it can; otherwise worked out for display only (see testState in api/tests.ts). */
-export type TestState = "DRAFT" | "SCHEDULED" | "OPEN" | "CLOSED";
+/**
+ * A test's status, always worked out by the server from its open and close times (ELAM-192, subtasks 311–317).
+ * There is no draft or manual publishing: a created test is published straight away.
+ */
+export type TestState = "SCHEDULED" | "OPEN" | "CLOSED";
 
 export interface TrainerTest {
   id: EntityId;
   batch_id?: EntityId;
   title: string;
   question_count: number;
+  /** Optional (assumed): shown only when the server sends it. */
+  total_marks?: number | null;
   duration_minutes: number;
-  opens_at: string;
-  closes_at: string;
-  is_published: boolean;
-  /** Optional: when missing, the UI derives it from is_published and the window (assumed). */
-  status?: TestState;
+  open_at: string;
+  close_at: string;
+  /** From the server. Never worked out in the browser; a missing value shows "—". */
+  status?: TestState | null;
 }
 
+/** Body of POST /api/batches/:id/tests. Both question_count and question_ids are sent until the backend confirms which it uses. */
 export interface TestInput {
   title: string;
-  question_count: number;
   duration_minutes: number;
   /** ISO date-time with offset. */
-  opens_at: string;
-  closes_at: string;
+  open_at: string;
+  close_at: string;
+  question_count: number;
+  question_ids: EntityId[];
+  /** Assumed: sent only when filled in. */
+  total_marks?: number;
 }
 
 // ---------- Student: tests and retake status (ELAM-194, ELAM-196) ----------
-export type StudentTestStatus = "UPCOMING" | "OPEN" | "COMPLETED" | "CLOSED";
+/** Student-facing label (ELAM-275), mapped in the browser from the server's test status and the student's attempt status. */
+export type StudentTestStatus = "UPCOMING" | "AVAILABLE" | "ONGOING" | "COMPLETED" | "CLOSED";
+/** The student's own attempt state, as the server sends it: an attempt running, at least one submitted, or none. */
+export type StudentAttemptState = "IN_PROGRESS" | "SUBMITTED" | null;
 
 /** Fields the TestStatusCard reads (ELAM-286/287). All from the server; missing values show "—". */
 export interface AttemptStatusInfo {
-  status: StudentTestStatus;
+  /** The test's own status from the server. */
+  test_status: TestState;
+  /** The student's attempt state from the server (IN_PROGRESS wins over SUBMITTED). */
+  attempt_status?: StudentAttemptState;
   attempts_used?: number | null;
   max_attempts?: number | null;
   best_score_pct?: number | null;
@@ -63,6 +77,8 @@ export interface StudentTest extends AttemptStatusInfo {
   closes_at: string;
   duration_minutes: number;
   question_count: number;
+  /** Optional (ELAM-275): shown only when the server sends it. */
+  total_marks?: number | null;
 }
 
 // ---------- Attempt (ELAM-192 backend lifecycle) ----------
@@ -110,7 +126,7 @@ export interface AttemptResult {
 }
 
 export interface StudentTestResults extends Partial<AttemptStatusInfo> {
-  test: { id: EntityId; title: string; batch_code?: string; question_count?: number };
+  test: { id: EntityId; title: string; batch_code?: string; question_count?: number; total_marks?: number | null };
   best_score_pct: number | null;
   passed: boolean | null;
   pass_pct: number | null;

@@ -19,27 +19,34 @@ export const when = (iso: string | null | undefined) => {
 
 export const minutes = (n: number | null | undefined) => (typeof n === "number" ? `${n} min` : "—");
 
-const TRAINER_STATE: Record<TestState, { label: string; variant: "warning" | "default" | "success" | "muted" }> = {
-  DRAFT: { label: "Draft", variant: "warning" },
+const TRAINER_STATE: Record<TestState, { label: string; variant: "default" | "success" | "muted" }> = {
   SCHEDULED: { label: "Scheduled", variant: "default" },
   OPEN: { label: "Open", variant: "success" },
   CLOSED: { label: "Closed", variant: "muted" },
 };
-export const TestStateBadge = ({ state }: { state: TestState }) => {
-  const s = TRAINER_STATE[state] ?? TRAINER_STATE.DRAFT;
-  return <Badge variant={s.variant} data-testid="test-state">{s.label}</Badge>;
+/** The server's test status as sent (Scheduled / Open / Closed). A missing or unknown value shows "—", never a guess. */
+export const TestStateBadge = ({ state }: { state: TestState | null | undefined }) => {
+  const s = state ? TRAINER_STATE[state] : undefined;
+  return s
+    ? <Badge variant={s.variant} data-testid="test-state">{s.label}</Badge>
+    : <span className="text-sm text-muted-foreground" data-testid="test-state" title="The server didn't send a status">—</span>;
 };
 
 const STUDENT_STATUS: Record<StudentTestStatus, { label: string; variant: "default" | "success" | "muted" | "warning" }> = {
   UPCOMING: { label: "Upcoming", variant: "default" },
-  OPEN: { label: "Open", variant: "success" },
+  AVAILABLE: { label: "Available", variant: "success" },
+  ONGOING: { label: "Ongoing", variant: "warning" },
   COMPLETED: { label: "Completed", variant: "muted" },
   CLOSED: { label: "Closed", variant: "muted" },
 };
+/** ELAM-275 student label: Upcoming / Available / Ongoing / Completed / Closed. */
 export const StudentTestBadge = ({ status }: { status: StudentTestStatus }) => {
-  const s = STUDENT_STATUS[status] ?? STUDENT_STATUS.UPCOMING;
+  const s = STUDENT_STATUS[status];
   return <Badge variant={s.variant} data-testid="student-test-status">{s.label}</Badge>;
 };
+
+/** "50 marks", or null when the server didn't send total marks. */
+export const marksText = (n: number | null | undefined) => (typeof n === "number" ? `${n} ${n === 1 ? "mark" : "marks"}` : null);
 
 /** Pass / Fail / Not attempted, straight from the server's `passed` (null = no attempt yet). */
 export const ResultBadge = ({ passed }: { passed: boolean | null | undefined }) =>

@@ -37,8 +37,10 @@ export interface Program extends Lifecycle {
   /** Not listed in ELAM-6 — kept from the blueprint until the backend confirms it exists. */
   trainer_messaging_enabled: boolean;
   batch_count?: number;
+  /** Assumed (ELAM-139 Browse by Program): shown only when the server sends it. */
+  institution_count?: number;
 }
-export type ProgramInput = Omit<Program, "id" | "batch_count" | keyof Lifecycle>;
+export type ProgramInput = Omit<Program, "id" | "batch_count" | "institution_count" | keyof Lifecycle>;
 
 export interface Institution extends Lifecycle {
   id: EntityId;

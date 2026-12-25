@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, Award, BookOpen, CalendarCheck, CheckCircle2, Layers, Lock, PlayCircle } from "lucide-react";
 import { useEnrollments, useStudentSummary } from "@/api/student";
-import { useStudentTests } from "@/api/tests";
+import { studentLabel, useStudentTests } from "@/api/tests";
 import { useAuth } from "@/auth/useAuth";
 import type { CertificateInfo, CertificateStatus, Enrollment } from "@/types/learning";
 import type { StudentTest } from "@/types/tests";
@@ -23,7 +23,8 @@ const dateTime = (iso: string) => {
 };
 
 /** Tests still to take: upcoming or open, by the server's status. */
-const isUpcoming = (t: StudentTest) => t.status === "UPCOMING" || t.status === "OPEN";
+/** ELAM-275: the dashboard lists tests labelled Upcoming, Available or Ongoing (labels mapped from the server's values). */
+const isUpcoming = (t: StudentTest) => ["UPCOMING", "AVAILABLE", "ONGOING"].includes(studentLabel(t));
 
 /** Group enrollments by program, keeping the server's order (ELAM-58). */
 function byProgram(list: Enrollment[]) {
