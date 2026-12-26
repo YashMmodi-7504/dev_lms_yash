@@ -9,7 +9,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { BatchStatusPill, InfoList } from "@/components/learning/shared";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export type TrainerSection = "attendance" | "attendance-summary" | "questions" | "tests";
+export type TrainerSection = "attendance" | "attendance-summary" | "questions" | "tests" | "project" | "projects";
 
 /** The trainer's own batch, found in their batch list (undefined while loading or when it isn't theirs). */
 export function useTrainerBatch(batchId: EntityId) {

@@ -5,12 +5,16 @@
  * the frontend never recalculates them.
  */
 import type { BatchStatus, EntityId, MaterialType } from "./admin";
+import type { BatchProjectFields } from "./projects";
 
 export type Eligibility = "MEETS_REQUIREMENT" | "BELOW_REQUIREMENT" | "NOT_EVALUATED";
 export type AttendanceStatus = "PRESENT" | "ABSENT";
 
-/** Batch as the trainer and student screens see it (a subset of the admin Batch). */
-export interface LearningBatch {
+/**
+ * Batch as the trainer and student screens see it (a subset of the admin Batch). Epic 4: may also carry the project
+ * configuration and the program's project rules (assumed; see types/projects.ts).
+ */
+export interface LearningBatch extends BatchProjectFields {
   id: EntityId;
   batch_code: string;
   program_id?: EntityId;

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, Award, BookOpen, CalendarCheck, CheckCircle2, Layers, Lock, PlayCircle } from "lucide-react";
+import { ArrowRight, Award, BookOpen, CalendarCheck, CheckCircle2, FolderKanban, Layers, Lock, PlayCircle } from "lucide-react";
 import { useEnrollments, useStudentSummary } from "@/api/student";
 import { studentLabel, useStudentTests } from "@/api/tests";
 import { useAuth } from "@/auth/useAuth";
@@ -162,6 +162,9 @@ function EnrollmentCard({ e }: { e: Enrollment }) {
         </Button>
         <Button asChild size="sm" variant="outline">
           <Link to={`/student/batches/${b.id}/attendance`} aria-label={`My attendance in ${b.batch_code}`}><CalendarCheck aria-hidden="true" /> My attendance</Link>
+        </Button>
+        <Button asChild size="sm" variant="outline">
+          <Link to={`/student/batches/${b.id}/project`} aria-label={`Project for ${b.batch_code}`}><FolderKanban aria-hidden="true" /> Project</Link>
         </Button>
       </div>
     </Card>
