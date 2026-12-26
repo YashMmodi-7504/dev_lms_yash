@@ -1,8 +1,8 @@
 # Edunet Unified LMS: API contract expected by the frontend
 
-> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). Updated 23 Dec 2026 with the admin dashboard and reports (ELAM-179 / ELAM-178, §2.12), and 24 Dec 2026 with the Epic 3 assessments: tests, test taking, results and retakes (ELAM-192, 194, 195, 196 against APIs ELAM-191, 192, 193, §2.13). Updated 25 Dec 2026 with the user directory's Browse by Program mode (ELAM-139: §2.5 `program_id` filter, §2.6 batch roster) and the test creation rework (ELAM-192: question selection, no publish step, SCHEDULED / OPEN / CLOSED; ELAM-275 student labels, §2.13). If the backend needs a different shape, tell Yash and the frontend will adapt.
+> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). Updated 23 Dec 2026 with the admin dashboard and reports (ELAM-179 / ELAM-178, §2.12), and 24 Dec 2026 with the Epic 3 assessments: tests, test taking, results and retakes (ELAM-192, 194, 195, 196 against APIs ELAM-191, 192, 193, §2.13). Updated 25 Dec 2026 with the user directory's Browse by Program mode (ELAM-139: §2.5 `program_id` filter, §2.6 batch roster) and the test creation rework (ELAM-192: question selection, no publish step, SCHEDULED / OPEN / CLOSED; ELAM-275 student labels, §2.13). Updated 26 Dec 2026 with the Epic 4 capstone: project setup, team / solo participation, submission and trainer review (ELAM-25, 27, 333, 351 against APIs ELAM-24, 26, 87, 342, §2.14, models in §3, questions 71–84). If the backend needs a different shape, tell Yash and the frontend will adapt.
 
-This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance), plus the Super Admin dashboard and reports with CSV export (ELAM-179) and the Epic 3 assessments (trainer tests and results; student tests, test taking, results and retakes).
+This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance), plus the Super Admin dashboard and reports with CSV export (ELAM-179), the Epic 3 assessments (trainer tests and results; student tests, test taking, results and retakes) and the Epic 4 capstone project (project setup, team or solo participation, submission, trainer review).
 
 **Sources (read these if anything here is unclear):**
 
@@ -15,9 +15,10 @@ This document lists every endpoint the frontend calls today, what it sends, what
 | Trainer and student calls (Epic 3) | `src/api/trainer.ts`, `src/api/student.ts`, `src/types/learning.ts` |
 | Admin reports and CSV export (ELAM-179) | `src/api/reports.ts`, `src/types/reports.ts` |
 | Assessments: tests, attempts, results, retakes (Epic 3) | `src/api/tests.ts`, `src/types/tests.ts` |
-| Error code names | `src/api/errorCodes.ts` |
+| Capstone project: setup, teams, submissions, reviews (Epic 4) | `src/api/projects.ts`, `src/types/projects.ts` |
+| Error code names | `src/api/errorCodes.ts` (Epic 4 codes: `ProjectError` in `src/api/projects.ts`) |
 | How refused deletes/archives are explained | `src/lib/lifecycle.ts` |
-| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin), `src/mocks/learningHandlers.ts` (trainer and student), `src/mocks/reportsHandlers.ts` (admin reports), `src/mocks/testsHandlers.ts` (assessments) |
+| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin), `src/mocks/learningHandlers.ts` (trainer and student), `src/mocks/reportsHandlers.ts` (admin reports), `src/mocks/testsHandlers.ts` (assessments), `src/mocks/projectsHandlers.ts` (capstone project) |
 
 **Status labels used below:**
 - **Named in Jira**: the ticket names this endpoint.
@@ -264,6 +265,31 @@ Everything in this section is **Assumed by frontend — please confirm.** Super 
 
 **"Attempt X of Y".** `X` = `attempts_used` (finished attempts), `Y` = `max_attempts`, both as sent. The mock uses `max_attempts = 1 + program.max_retakes` and pass = best score ≥ `program.pass_pct`.
 
+### 2.14 Capstone project: setup (ELAM-25 UI / API ELAM-24), participation (ELAM-27 UI / API ELAM-26), submission (ELAM-333 UI / API ELAM-87), trainer review (ELAM-351 UI / API ELAM-342)
+
+**Rules the frontend relies on.** The program's project rules (`project_mode` SOLO / TEAM / BOTH, `max_team_size` including the leader, `project_required`) come from the server and are **read-only on every Epic 4 screen**; only the Super Admin changes them (Programs). The server is the authority for eligibility, permissions, deadlines and review status: the browser only shows feedback and hides actions (for example it hides the upload box when `can_submit` / `can_resubmit` are false and shows `reason`). Scores are shown exactly as sent. Batch access as in §2.8 (another trainer's batch / a batch the student isn't in → 403, unknown → 404). Dates are ISO 8601 date-times; the deadline is sent as UTC (`toISOString()`) and shown in the browser's time zone.
+
+| Method and path | Used by | Request | Success `data` | Errors | Status |
+|---|---|---|---|---|---|
+| `PATCH /api/batches/:id/project-config` | Project setup (ELAM-295) | exactly `{ project_title (1–150), project_brief (1–5000), project_deadline }` — the rules are never sent | the batch's project fields: `{ project_title, project_brief, project_deadline, project_rules? }` (the form refills from them) | 400 `VALIDATION_ERROR` with `details.fields` (each under its field); 400 **`DEADLINE_OUT_OF_RANGE`** (deadline outside the batch start–end; shown under the deadline); 409 `BATCH_CLOSED`; 403; 404 | **Named in Jira** (ELAM-24; the API subtasks 275–279 sit under ELAM-194 — see the §2.13 note). Response shape and `DEADLINE_OUT_OF_RANGE` **assumed** |
+| `GET /api/trainer/batches`, `GET /api/student/enrollments` | Load the saved project into the form and the student page header | none | each batch also carries `project_title?`, `project_brief?`, `project_deadline?`, `project_rules? { project_mode, max_team_size, project_required }` (null when not set up) | as §2.9 / §2.10 | **Assumed by frontend — please confirm** (or name a `GET /api/batches/:id/project-config`) |
+| `GET /api/batches/:id/my-team` | Student participation (ELAM-307) | none | `MyTeam` (§3): `{ mode: "TEAM" \| "SOLO" \| null, team?: { id, team_code, leader_id, members: [{ student_id, full_name, email, role: "LEADER" \| "MEMBER" }] } }` — `mode: null` = not registered | 403, 404 | **Named in Jira** (ELAM-26); shape **assumed** |
+| `GET /api/batches/:id/available-students` | Team builder list (searched in the browser) | none | `[{ student_id, full_name, email, year?, branch? }]` — batchmates not yet in a team or solo, never the caller, never inactive students | 403, 404 | **Named in Jira** (ELAM-26); shape **assumed** |
+| `POST /api/batches/:id/teams` | Create team (ELAM-306) | `{ member_ids: [...] }` — only the picked batchmates; the caller becomes the leader | `{ mode: "TEAM", team }` (201). Team code `<PROGRAM PREFIX>-T-<4 digits>`, e.g. `S4F-T-0003` | 400 `VALIDATION_ERROR` (no members); 400 **`TEAM_SIZE_EXCEEDED`** (members + leader > `max_team_size`); 400 **`STUDENT_NOT_IN_BATCH`**; 409 **`ALREADY_IN_TEAM`** (caller or a pick already registered); 409 **`TEAM_NOT_ALLOWED`** (SOLO program); 409 **`PROJECT_NOT_CONFIGURED`**; 409 `DEADLINE_PASSED`; 409 `BATCH_CLOSED` | **Named in Jira** (ELAM-26). Body field `member_ids`, status codes and the code format **assumed** |
+| `POST /api/batches/:id/solo` | Participate solo, after a confirm (ELAM-304) | none | `{ mode: "SOLO", team: null }` (201) | 409 **`SOLO_NOT_ALLOWED`** (TEAM program); 409 `ALREADY_IN_TEAM`; 409 `PROJECT_NOT_CONFIGURED`; 409 `DEADLINE_PASSED`; 409 `BATCH_CLOSED` | **Named in Jira** (ELAM-26); response **assumed** |
+| `DELETE /api/teams/:id/members/:studentId` | Leader removes a member, after a confirm | none | the updated team (or `MyTeam`) | 403 **`NOT_TEAM_LEADER`**; 409 **`CANNOT_REMOVE_LEADER`**; 404 | **Named in Jira** (ELAM-26); codes **assumed** |
+| `GET /api/batches/:id/my-submission` | Student submission section (ELAM-340) | none | `MySubmission` (§3): `{ mode, team_code?, submission: SubmissionVersion \| null, history?: SubmissionVersion[] (earlier versions), deadline, can_submit?, can_resubmit?, reason? }` | 403, 404 | **Named in Jira** (ELAM-87); shape incl. `history`, `can_submit`, `can_resubmit`, `reason` **assumed** |
+| `POST /api/teams/:id/submit` | Team leader submits (ELAM-335–338) | multipart with one `file` (.pdf, .ppt, .ipynb, .py, .zip; ≤ 20 MB) **or** JSON `{ repo_url }` (`https://github.com/<owner>/<repo>`) | `MySubmission` (201) | 403 **`NOT_TEAM_LEADER`**; 409 **`DEADLINE_PASSED`**; 409 **`ALREADY_APPROVED`**; 409 `RESUBMIT_NOT_ALLOWED` (latest isn't NEEDS_CHANGES); 400 **`INVALID_FILE`** (type, size, empty; the message is shown under the file); 400 **`INVALID_REPO_URL`**; 409 `BATCH_CLOSED` | **Named in Jira** (ELAM-87 subtask 325); field names `file` / `repo_url` and the response **assumed** |
+| `POST /api/batches/:id/project/submit` | Solo student submits | same as above | `MySubmission` (201) | as above; a team member gets 403 `NOT_TEAM_LEADER`; an unregistered student 409 `NOT_REGISTERED` (assumed) | **Named in Jira** (ELAM-87 subtask 331); body and response **assumed** |
+| `GET <file_url>` (mock: `/api/project-files/:versionId`) | Download, and open a PDF in a new tab | none; sent through the API client **with** the `Authorization` header, as a blob | the file bytes | 403, 404 | **Assumed by frontend — please confirm** (signed URL instead?) |
+| `GET /api/batches/:id/project-submissions?status=` | Trainer list (ELAM-352) | optional `status` (the UI loads all and filters in the browser so the chips can show counts) | `[{ id, kind: "TEAM" \| "SOLO", team_code?, leader_name?, student_name?, version, submitted_at, status, score? }]` — the latest version per team / solo student | 403, 404 | **Assumed by frontend — please confirm** |
+| `GET /api/project-submissions/:id` | Trainer details panel (ELAM-353–355) | none | `SubmissionDetail` (§3): the latest version + `kind`, `team_code`, `leader`, `members[]` or `student`, `history[]` (earlier versions with their reviews), `score_min?`, `score_max?` | 403, 404 | **Assumed by frontend — please confirm** |
+| `POST /api/project-submissions/:id/review` | Review with a confirm (ELAM-356–358) | `{ score (decimals allowed), feedback, status: "APPROVED" \| "NEEDS_CHANGES", version }` — `version` = the version the trainer looked at; feedback required for NEEDS_CHANGES | the updated `SubmissionDetail` | 400 **`INVALID_REVIEW_STATUS`**; 400 **`SCORE_OUT_OF_RANGE`** (under the score); 400 `VALIDATION_ERROR` `details.fields.feedback`; 409 **`ALREADY_APPROVED`**; 409 **`NOT_LATEST_VERSION`** (the student resubmitted; the UI reloads the latest); 403 | **Assumed by frontend — please confirm** (incl. `version`) |
+
+**Review statuses.** `SUBMITTED` → "Submitted", `UNDER_REVIEW` → "Under review", `NEEDS_CHANGES` → "Needs changes", `APPROVED` → "Approved". A new version after Needs changes arrives as `SUBMITTED` with `version > 1` and is labelled "Resubmitted — needs review". Approved is final: the review is read-only and the student can't resubmit.
+
+**Resubmission.** Allowed only when the latest version is `NEEDS_CHANGES` and the deadline hasn't passed (`can_resubmit`); it adds version N+1 and keeps the earlier versions with their reviews (newest first on screen). The student confirms "This replaces your previous submission".
+
 ---
 
 ## 3. Data models
@@ -500,6 +526,40 @@ interface TrainerTestResults {
   students: { student_id: number | string; full_name: string; email: string; attempts_used: number; best_score_pct: number | null; passed: boolean | null /* null = not attempted */; last_attempt_at: string | null }[];
   summary?: { passed: number; failed: number; not_attempted: number };   // assumed
 }
+```
+
+### Capstone project (Epic 4; see §2.14 for what is named in Jira and what is assumed)
+
+```ts
+type ProjectMode = "SOLO" | "TEAM" | "BOTH";
+interface ProjectRules { project_mode: ProjectMode; max_team_size: number | null /* incl. the leader; null for SOLO */; project_required: boolean; }
+interface BatchProjectFields { project_title?: string | null; project_brief?: string | null; project_deadline?: string | null; project_rules?: ProjectRules | null; }
+
+interface TeamMember { student_id: number | string; full_name: string; email: string; role: "LEADER" | "MEMBER"; }
+interface Team { id: number | string; team_code: string; leader_id: number | string; members: TeamMember[]; }
+interface MyTeam { mode: "TEAM" | "SOLO" | null; team?: Team | null; }
+interface AvailableStudent { student_id: number | string; full_name: string; email: string; year?: number | null; branch?: string | null; }
+
+type ReviewStatus = "SUBMITTED" | "UNDER_REVIEW" | "NEEDS_CHANGES" | "APPROVED";
+interface SubmissionVersion {
+  id: number | string; version: number;
+  file_name?: string | null; file_url?: string | null; repo_url?: string | null;   // a file or a GitHub link
+  submitted_at: string; submitted_by?: string | { student_id?: number | string; full_name: string } | null;
+  status: ReviewStatus; feedback?: string | null; score?: number | null; reviewed_at?: string | null;
+}
+interface MySubmission {
+  mode: "TEAM" | "SOLO" | null; team_code?: string | null;
+  submission: SubmissionVersion | null; history?: SubmissionVersion[]; deadline?: string | null;
+  can_submit?: boolean | null; can_resubmit?: boolean | null; reason?: string | null;   // used when sent
+}
+interface SubmissionListItem { id: number | string; kind: "TEAM" | "SOLO"; team_code?: string | null; leader_name?: string | null; student_name?: string | null; version: number; submitted_at: string; status: ReviewStatus; score?: number | null; }
+interface SubmissionDetail extends SubmissionVersion {
+  batch_id?: number | string; kind: "TEAM" | "SOLO"; team_code?: string | null;
+  leader?: { student_id: number | string; full_name: string; email?: string } | null; members?: TeamMember[];
+  student?: { student_id: number | string; full_name: string; email?: string } | null;
+  history?: SubmissionVersion[]; score_min?: number | null; score_max?: number | null;   // default 0–100
+}
+interface ReviewInput { score: number; feedback: string; status: "APPROVED" | "NEEDS_CHANGES"; version?: number; }
 ```
 
 ---
@@ -782,7 +842,8 @@ POST /api/batches/101/import-students   (multipart, field "file")
 | Invite delivery | Shows `email_status` as sent | New users start `PENDING` and become `SENT` after about 4 s; emails containing `fail` / `invalid` become `FAILED` |
 | Epic 3 failure switches | — | `localStorage.mockFail` (comma-separated: `trainer-summary`, `trainer-batches`, `sessions`, `session`, `create-session`, `save-attendance`, `attendance-summary`, `questions`, `create-question`, `student-summary`, `student-enrollments`, `course`, `complete-module`, `my-attendance`) → 500 for that endpoint; `localStorage.mockPlaceholders = "off"` drops the placeholder certificates |
 | Assessments (Epic 3) | Shows the server's status, scores and retake eligibility | `testsHandlers.ts` works them out from the same batches, banks, students, attendance and program rules: max attempts = 1 + `max_retakes`, pass = best ≥ `pass_pct`, deadline = start + duration with a 15 s grace, timed-out attempts graded once from the last autosave. Tests and attempts are kept in `sessionStorage` (`edunet.mock.tests`) so a refresh resumes. Switches: `mockFail` `tests-list`, `test-start`, `autosave` (fails twice, then succeeds), `submit`; `localStorage.mockQuickTestMinutes` sets "Quick check" to N minutes (default 2) |
-| Admin reports (ELAM-179) | Shows the server's numbers | Built from the same seed as the other screens: 5 programs, 6 batches, 49 distinct students; attendance per batch = the trainer attendance summary average (S4F-2026-001 → 77.9%); overall attendance = average over every evaluated student in scope. **Completion and certification are PLACEHOLDER counts per batch until Epic 5.** Switches: `admin-reports` (500), `admin-export` (500), `admin-export-json` (200 with a JSON body), `admin-recent-batches` (`GET /batches` → 500, which also breaks the Batches page) |
+| Admin reports (ELAM-179) | Shows the server's numbers | Built from the same seed as the other screens: 5 programs, 7 batches (S4FA-2026-001 added for Epic 4), 49 distinct students; attendance per batch = the trainer attendance summary average (S4F-2026-001 → 77.9%); overall attendance = average over every evaluated student in scope. **Completion and certification are PLACEHOLDER counts per batch until Epic 5.** Switches: `admin-reports` (500), `admin-export` (500), `admin-export-json` (200 with a JSON body), `admin-recent-batches` (`GET /batches` → 500, which also breaks the Batches page) |
+| Capstone project (Epic 4) | Shows the server's rules, statuses and `can_submit` / `can_resubmit` / `reason` | `projectsHandlers.ts` works them out from the seed: S4F-2026-001 configured (deadline passed; Priya a regular member of S4F-T-0001, v1 Needs changes), S4F-2026-003 not configured (Priya unregistered, TEAM max 3), S4FA-2026-001 (BOTH, max 3; Priya unregistered; teams S4FA-T-0001…0003 and two solo students covering every status incl. a v2 resubmission), AICTE-2025-004 closed (SOLO; Priya solo, Approved). Kept in `sessionStorage` (`edunet.mock.projects.v1`), so the trainer and student see each other's changes in the same tab. Files are not stored; downloads return generated bytes. Switches: `mockFail` `project-config`, `available-students`, `team-create` (also solo), `my-team`, `project-submit`, `project-submissions` (list and details), `project-review`; `localStorage.mockSlowUpload = "on"` delays uploads by 4 s |
 | Uploaded PDFs | Opens `material_url` as given | `/files/…` URLs become small generated PDFs (`blob:` URLs) |
 | CSV test switches | — | File names `server-error.csv` (500), `weird.csv` (unexpected shape), `*legacy*` (older `errors` shape), `*with-url*` / `*broken-url*` (`error_csv_url` that works / 404s) |
 
@@ -882,3 +943,20 @@ POST /api/batches/101/import-students   (multipart, field "file")
 68. **Minimum questions:** the mock refuses fewer than **3** questions with `INSUFFICIENT_BANK_QUESTIONS { required: 3, selected, available }` — **this minimum is assumed**. What is the real minimum (or is it 1), and what `details` come with it?
 69. **Roster endpoint:** is it `GET /api/batches/:id/roster` returning `{ batch, trainers, students }` (Super Admins never included; a student in several batches listed in each), or should the frontend use `GET /api/users?batch_id=` (paged) instead? Are inactive students included (the mock: yes, marked Inactive)?
 70. **Program filter and counts:** does `GET /api/batches` accept `program_id`? Will programs carry `institution_count` (and `batch_count`) for the Browse cards? Is there an institutions-by-program endpoint, or is deriving them from the program's batches right?
+
+**Epic 4 capstone (ELAM-24, 26, 87, 342) — please confirm:**
+
+71. **Loading the saved project:** do `GET /trainer/batches` and `GET /student/enrollments` carry `project_title`, `project_brief`, `project_deadline` and `project_rules` per batch (assumed), or is there a `GET /api/batches/:id/project-config`? What does the PATCH return?
+72. **Deadline format and time zone:** is `project_deadline` an ISO date-time in UTC (the frontend sends `toISOString()`), and is "within the batch dates" from the start date 00:00 to the end date 23:59:59 in which time zone (IST?)? Is the code `DEADLINE_OUT_OF_RANGE`?
+73. **my-team shape:** is it `{ mode: "TEAM" | "SOLO" | null, team?: { id, team_code, leader_id, members: [{ student_id, full_name, email, role }] } }`? What do `POST /batches/:id/solo` and `DELETE /teams/:id/members/:studentId` return?
+74. **Team-create body:** is the field `member_ids` (batchmates only, the caller added as leader), and does `max_team_size` include the leader? Is the team code format `<PREFIX>-T-0001`, numbered per program?
+75. **Team changes after creation:** can the leader add members later, can a member leave, and can the team be deleted? Is removing allowed after a submission or after the deadline? (The UI offers only leader-removes-member before the deadline.)
+76. **Solo → team switch:** can a solo student later create or join a team (or the reverse)? The UI treats registration as final (`ALREADY_IN_TEAM`).
+77. **Submission field names:** multipart `file`, JSON `{ repo_url }` — right? Can a submission have both a file and a link? Is `.ppt` only, or also `.pptx`; is 20 MB the limit; is a GitHub link checked for existence?
+78. **my-submission and history:** is the shape `{ mode, team_code?, submission, history?, deadline, can_submit?, can_resubmit?, reason? }` with `history` = earlier versions (with their reviews)? Is `file_url` an API path that needs the token, or a signed URL?
+79. **Review endpoints:** are they `GET /api/batches/:id/project-submissions?status=`, `GET /api/project-submissions/:id` and `POST /api/project-submissions/:id/review`? Is the list one row per team / solo student (latest version)?
+80. **Score:** is the range 0–100, are decimals allowed (how many?), and will the details send `score_min` / `score_max`? Is a score required for Needs changes?
+81. **Feedback:** is feedback required for Needs changes only (the UI), or for every review? Any length limit (the UI: 5,000)?
+82. **Stale reviews:** will the review body accept `version` and refuse a review of an older version with 409 `NOT_LATEST_VERSION`? Who sets `UNDER_REVIEW` (opening the details? an explicit action?) — the UI never sends it.
+83. **Error codes:** please confirm the names and statuses: `PROJECT_NOT_CONFIGURED`, `DEADLINE_OUT_OF_RANGE`, `ALREADY_IN_TEAM`, `STUDENT_NOT_IN_BATCH`, `TEAM_SIZE_EXCEEDED`, `SOLO_NOT_ALLOWED`, `TEAM_NOT_ALLOWED`, `NOT_TEAM_LEADER`, `CANNOT_REMOVE_LEADER`, `NOT_REGISTERED`, `DEADLINE_PASSED`, `ALREADY_APPROVED`, `RESUBMIT_NOT_ALLOWED`, `INVALID_FILE`, `INVALID_REPO_URL`, `INVALID_REVIEW_STATUS`, `SCORE_OUT_OF_RANGE`, `NOT_LATEST_VERSION`, `BATCH_CLOSED`.
+84. **Closed and passed:** after the deadline, can a team still be formed or a solo registration made (the UI hides both)? Can a trainer still review after the batch is closed (the mock allows it)?

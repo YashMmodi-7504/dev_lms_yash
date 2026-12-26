@@ -33,6 +33,9 @@ import { StudentTestsPage } from "@/pages/student/tests/StudentTestsPage";
 import { TestStartPage } from "@/pages/student/tests/TestStartPage";
 import { TestRunnerPage } from "@/pages/student/tests/TestRunnerPage";
 import { StudentTestResultsPage } from "@/pages/student/tests/StudentTestResultsPage";
+import { ProjectConfigPage } from "@/pages/trainer/ProjectConfigPage";
+import { ProjectReviewPage } from "@/pages/trainer/ProjectReviewPage";
+import { StudentProjectPage } from "@/pages/student/StudentProjectPage";
 
 /** The blueprint's /student/tests/:id/take now lives at /student/tests/:id (the start page). */
 function TakeRedirect() {
@@ -104,8 +107,10 @@ export const router = createBrowserRouter([
                   { path: "batches/:id/questions", element: <QuestionBankPage /> }, // ELAM-190 (ELAM-247–252)
                   { path: "batches/:id/tests", element: <TestsPage /> }, // ELAM-192 test creation & scheduling (APIs ELAM-191)
                   { path: "tests/:id/results", element: <TrainerTestResultsPage /> }, // ELAM-195 trainer results (ELAM-282, 283)
-                  { path: "batches/:id/project", element: <P title="Project brief" feature="P1" component="ProjectBriefForm" day={6} /> },
-                  { path: "batches/:id/projects", element: <P title="Project review" feature="P5–P7" component="ProjectReviewDrawer" day={6} /> },
+                  { path: "project", element: <TrainerSectionRedirect section="project" /> }, // Epic 4 menu entry → first batch
+                  { path: "projects", element: <TrainerSectionRedirect section="projects" /> },
+                  { path: "batches/:id/project", element: <ProjectConfigPage /> }, // ELAM-25 project setup (ELAM-72, 73, 295–298)
+                  { path: "batches/:id/projects", element: <ProjectReviewPage /> }, // ELAM-351 project reviews (ELAM-352–360)
                 ],
               },
               {
@@ -115,7 +120,7 @@ export const router = createBrowserRouter([
                   { index: true, element: <StudentDashboardPage /> }, // ELAM-18 (ELAM-57–59, 208–211)
                   { path: "batches/:id/learn", element: <CourseLearningPage /> }, // ELAM-20 (ELAM-62, 63, 215–219)
                   { path: "batches/:id/attendance", element: <StudentAttendancePage /> }, // ELAM-86 (ELAM-241)
-                  { path: "batches/:id/project", element: <P title="Capstone project" feature="P2–P4" component="TeamBuilderPanel" day={6} /> },
+                  { path: "batches/:id/project", element: <StudentProjectPage /> }, // ELAM-27 participation + ELAM-333 submission
                   { path: "tests", element: <StudentTestsPage /> }, // ELAM-194 my tests (assumed GET /api/student/tests)
                   { path: "tests/:id", element: <TestStartPage /> }, // ELAM-194 start page + ELAM-196 retake
                   { path: "tests/:id/attempt/:attemptId", element: <TestRunnerPage /> }, // ELAM-194 test runner

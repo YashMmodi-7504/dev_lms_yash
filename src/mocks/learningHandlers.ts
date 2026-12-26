@@ -1,5 +1,6 @@
 import { delay, http, HttpResponse, type PathParams } from "msw";
 import { seed, type SeedBatch } from "./adminHandlers";
+import { projectFieldsFor } from "./projectsHandlers";
 
 /**
  * In-browser fake API for Epic 3 (ELAM-3): trainer dashboard, attendance, attendance summary and question bank;
@@ -8,9 +9,10 @@ import { seed, type SeedBatch } from "./adminHandlers";
  * so the dashboards are derived from that data. State lives in memory and resets on page reload.
  *
  * Who sees what (token mock-token-<user id>; any other role gets 403 FORBIDDEN):
- * - Ravi Trainer (trainer@edunet.org, id 2): S4F-2026-001 (active), S4F-2026-003 (active), AICTE-2025-004 (closed).
+ * - Ravi Trainer (trainer@edunet.org, id 2): S4F-2026-001 (active), S4F-2026-003 (active), AICTE-2025-004 (closed),
+ *   and (Epic 4) S4FA-2026-001 (active, S4F Advanced; no attendance, questions or tests).
  *   Other trainers' batches (e.g. S4F-2025-007, id 103) → 403 BATCH_ACCESS_DENIED. Unknown ids → 404 NOT_FOUND.
- * - Priya Student (student@edunet.org, id 3): the same three batches, in two programs (Skills4Future Foundation and
+ * - Priya Student (student@edunet.org, id 3): the same four batches (Epic 4 added S4FA-2026-001), in three programs (Skills4Future Foundation, Advanced and
  *   AICTE Green Skills). Batches she's not in (e.g. 103) → 403 BATCH_ACCESS_DENIED. Unknown ids → 404 NOT_FOUND.
  *
  * Course learning:
@@ -107,6 +109,8 @@ const learningBatch = (b: SeedBatch) => {
     id: o.id, batch_code: o.batch_code, program_id: o.program_id, program_name: o.program_name, institution_name: o.institution_name,
     course_id: o.course_id, course_title: o.course_title, trainer_name: o.trainer_name, start_date: o.start_date, end_date: o.end_date,
     status: o.status, student_count: o.student_count,
+    // Epic 4 (assumed): the batch carries its project configuration and the program's project rules.
+    ...projectFieldsFor(b),
   };
 };
 const minPct = (b: SeedBatch) => seed.programs.find((p) => same(p.id, b.program_id))?.min_attendance_pct ?? 75;

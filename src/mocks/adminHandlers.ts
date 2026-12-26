@@ -16,13 +16,13 @@ import { deactivatedEmails, mockFailing } from "./sharedState";
  * "batch-roster" → GET /api/batches/:id/roster returns 500.
  * Browse by Program (assumed): GET /api/batches?program_id= filters by program; GET /api/batches/:id/roster returns
  * { batch, trainers, students } without Super Admins; GET /api/users?batch_id= is the alternative listing.
- * Programs 2 (S4F Advanced) and 5 have no batches; Priya (3) and students 100–110 are in several batches.
+ * Program 5 has no batches (Epic 4: program 2 now has S4FA-2026-001); Priya (3) and students 100–110 are in several batches.
  *
  * Seed cases:
  * | Seed                                               | Status   | Batches                                   | Lets you test                                   |
  * |----------------------------------------------------|----------|-------------------------------------------|-------------------------------------------------|
  * | Program "Skills4Future — Foundation Course"        | Active   | Active S4F-2026-001 (+ others)            | Delete and archive both blocked                 |
- * | Program "Skills4Future — Advanced Course"          | Active   | None                                      | Delete allowed                                  |
+ * | Program "Skills4Future — Advanced Course"          | Active   | Active S4FA-2026-001 (Epic 4)             | Delete blocked (was "Delete allowed")           |
  * | Program "AICTE Green Skills 2025"                  | Active   | Only closed AICTE-2025-004                | Delete → ARCHIVE_ONLY; archive allowed          |
  * | Program "Faculty Development Program 2024"         | Archived | Closed FDP-2024-001                       | Edit disabled; reactivate                       |
  * | Program "Digital Literacy Drive 2025"               | Active   | None                                      | Delete refused: linked announcements / requests |
@@ -87,7 +87,7 @@ const active = { status: "ACTIVE" as const, archived_at: null, archived_by: null
 const ALL_BRANCHES = ["Computer Science", "Information Technology", "Electronics & Communication", "Electrical", "Mechanical", "Civil", "Chemical", "AI & Data Science", "Biotechnology", "Diploma (any)"];
 
 const programs: MockProgram[] = [
-  { id: 1, code_prefix: "S4F", name: "Skills4Future — Foundation Course", sponsor: "Shell India · Edunet Foundation", eligibility_years: [2, 3, 4], eligibility_branches: ALL_BRANCHES, eligibility_gender: "ANY", min_attendance_pct: 75, pass_pct: 40, max_retakes: 1, project_mode: "TEAM", max_team_size: 4, project_required: true, cert_template_id: "cert-cobranded", trainer_messaging_enabled: true, ...active },
+  { id: 1, code_prefix: "S4F", name: "Skills4Future — Foundation Course", sponsor: "Shell India · Edunet Foundation", eligibility_years: [2, 3, 4], eligibility_branches: ALL_BRANCHES, eligibility_gender: "ANY", min_attendance_pct: 75, pass_pct: 40, max_retakes: 1, project_mode: "TEAM", max_team_size: 3, project_required: true, cert_template_id: "cert-cobranded", trainer_messaging_enabled: true, ...active },
   { id: 2, code_prefix: "S4FA", name: "Skills4Future — Advanced Course", sponsor: "Shell India · Edunet Foundation", eligibility_years: [3, 4], eligibility_branches: ["Computer Science", "Information Technology", "AI & Data Science", "Electronics & Communication", "Electrical"], eligibility_gender: "ANY", min_attendance_pct: 80, pass_pct: 50, max_retakes: 1, project_mode: "BOTH", max_team_size: 3, project_required: true, cert_template_id: "cert-merit", trainer_messaging_enabled: true, ...active },
   { id: 3, code_prefix: "AICTE", name: "AICTE Green Skills 2025", sponsor: "AICTE", eligibility_years: [1, 2, 3, 4], eligibility_branches: ["Civil", "Mechanical", "Chemical"], eligibility_gender: "FEMALE", min_attendance_pct: 70, pass_pct: 40, max_retakes: 2, project_mode: "SOLO", max_team_size: null, project_required: true, cert_template_id: "cert-standard", trainer_messaging_enabled: false, ...active },
   { id: 5, code_prefix: "DLD", name: "Digital Literacy Drive 2025", sponsor: "Edunet Foundation", eligibility_years: [1, 2], eligibility_branches: ALL_BRANCHES, eligibility_gender: "ANY", min_attendance_pct: 75, pass_pct: 40, max_retakes: 1, project_mode: "SOLO", max_team_size: null, project_required: false, cert_template_id: "cert-standard", trainer_messaging_enabled: true, ...active },
@@ -199,6 +199,8 @@ const enrolled = new Map<string, Set<number>>([
   ["105", new Set(range(123, 147))], // 25
   ["104", new Set<number>()], // 0
   ["106", new Set([3, ...range(100, 110)])], // 12
+  // Epic 4: the BOTH-mode batch (S4F Advanced). Priya plus 14 batchmates (4 of them still free to join a team).
+  ["107", new Set([3, ...range(111, 124)])], // 15
 ]);
 const enrolledIn = (batchId: unknown) => {
   const key = String(batchId);
@@ -225,6 +227,8 @@ const batches: MockBatch[] = [
   { id: 104, batch_code: "S4F-2026-002", program_id: 1, institution_id: 1, course_id: 1, trainer_id: 10, start_date: "2026-03-02", end_date: "2026-06-30", status: "ACTIVE", student_count: 0, certificates_generating: false },
   // Epic 3: Ravi's second active batch; no attendance sessions and an empty question bank.
   { id: 106, batch_code: "S4F-2026-003", program_id: 1, institution_id: 1, course_id: 5, trainer_id: 2, start_date: "2026-09-07", end_date: "2027-01-29", status: "ACTIVE", student_count: 12, certificates_generating: false },
+  // Epic 4: Ravi's batch on S4F Advanced (project mode BOTH, max team size 3), so a student can choose solo or a team.
+  { id: 107, batch_code: "S4FA-2026-001", program_id: 2, institution_id: 1, course_id: 1, trainer_id: 2, start_date: "2026-11-02", end_date: "2027-03-31", status: "ACTIVE", student_count: 15, certificates_generating: false },
 ];
 // student_count is derived from the enrolment sets, never typed in by hand.
 for (const b of batches) b.student_count = enrolledIn(b.id).size;
