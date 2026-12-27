@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse, type PathParams } from "msw";
 import { seed, type SeedBatch } from "./adminHandlers";
 import { projectFieldsFor } from "./projectsHandlers";
+import { certificateHooks } from "./sharedState";
 
 /**
  * In-browser fake API for Epic 3 (ELAM-3): trainer dashboard, attendance, attendance summary and question bank;
@@ -38,10 +39,8 @@ import { projectFieldsFor } from "./projectsHandlers";
  * Question bank: 8 seed questions on S4F-2026-001, 6 on S4F-2026-003; AICTE-2025-004 is empty.
  * POST checks every field (400 VALIDATION_ERROR, details.fields) and refuses closed batches (409 BATCH_CLOSED).
  *
- * PLACEHOLDER DATA: the student summary's `certificates` are made-up samples so the dashboard section can be built.
- * Certificates don't exist yet (Epic 5); the backend may not send them. Set localStorage.mockPlaceholders = "off" to
- * leave them out (the dashboard then shows "not available yet"). Upcoming tests now come from GET /api/student/tests
- * (testsHandlers.ts).
+ * Epic 5: the placeholder `certificates` list on the student summary is gone. Each enrollment now carries a
+ * `certificate` field (from certificatesHandlers.ts). Upcoming tests come from GET /api/student/tests (testsHandlers.ts).
  *
  * Test switches — localStorage.mockFail, a comma-separated list; each named endpoint returns 500 on its own:
  *   trainer-summary, trainer-batches, sessions, session, create-session, save-attendance, attendance-summary,
@@ -247,6 +246,10 @@ export const batchAttendancePcts = (b: SeedBatch) => studentsOf(b).map((u) => st
 /** Epic 3 assessments (testsHandlers.ts): a student's attendance in a batch, the same numbers as the attendance screens. */
 export const attendanceOf = (b: SeedBatch, studentId: number) => studentAttendance(b, studentId);
 
+/** Epic 5 (certificatesHandlers.ts): whether a batch has any attendance session, and a student's live course progress. */
+export const hasSessions = (batchId: unknown) => sessions.some((s) => same(s.batch_id, batchId));
+export const courseProgressOf = (studentId: number, courseId: unknown) => progress(studentId, courseId);
+
 // ---------- question bank ----------
 type Option = "A" | "B" | "C" | "D";
 interface Question { id: number; batch_id: number; question_text: string; option_a: string; option_b: string; option_c: string; option_d: string; correct_option: Option; created_at: string }
@@ -284,14 +287,6 @@ const byNewest = <T extends { created_at: string }>(a: T, z: T) => z.created_at.
 
 /** Epic 3 assessments (testsHandlers.ts): a batch's question bank, oldest first. Same objects, so new questions count at once. */
 export const bankOf = (batchId: unknown) => questions.filter((q) => same(q.batch_id, batchId)).sort((a, z) => a.id - z.id);
-
-// ---------- placeholder data (tests and certificates don't exist yet) ----------
-const placeholdersOn = () => { try { return localStorage.getItem("mockPlaceholders") !== "off"; } catch { return true; } };
-/** PLACEHOLDER — sample certificate statuses until certificates (later Epic) exist. */
-const PLACEHOLDER_CERTIFICATES = [
-  { batch_code: "S4F-2026-001", program_name: "Skills4Future — Foundation Course", status: "PENDING" },
-  { batch_code: "AICTE-2025-004", program_name: "AICTE Green Skills 2025", status: "NOT_ELIGIBLE" },
-];
 
 // ---------- handlers ----------
 export const learningHandlers = [
@@ -414,10 +409,12 @@ export const learningHandlers = [
       return {
         batch: learningBatch(b),
         program: { id: b.program_id, name: program?.name ?? "—" },
-        progress_pct: progress(me.id, b.course_id)?.progress_pct ?? null, // null when the course isn't published / has no modules
+        // null when the course isn't published / has no modules. Epic 5: a past batch shows the progress recorded at closure.
+        progress_pct: certificateHooks.closedProgress?.(b.id, me.id) ?? progress(me.id, b.course_id)?.progress_pct ?? null,
         attendance_pct: att.attendance_pct,
         min_attendance_pct: minPct(b),
         eligibility: att.eligibility,
+        certificate: certificateHooks.forEnrollment?.(b.id, me.id) ?? null, // Epic 5 (ELAM-31, assumed field)
       };
     }));
   })),
@@ -429,7 +426,6 @@ export const learningHandlers = [
       total_batches: mine.length,
       active_batches: mine.filter((b) => b.status === "ACTIVE").length,
       closed_batches: mine.filter((b) => b.status === "CLOSED").length,
-      ...(placeholdersOn() ? { certificates: PLACEHOLDER_CERTIFICATES } : {}),
     });
   }, 500)),
 

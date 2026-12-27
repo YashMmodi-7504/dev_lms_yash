@@ -157,6 +157,13 @@ const latest = (s: MSub) => s.versions[s.versions.length - 1];
 const subOfTeam = (teamId: number) => state.subs.find((s) => s.team_id === teamId);
 const subOfSolo = (batchId: unknown, studentId: unknown) => state.subs.find((s) => same(s.batch_id, batchId) && same(s.student_id, studentId));
 
+/** Epic 5 (certificatesHandlers.ts): whether the batch's project is set up, and the student's latest review status (null = no submission). */
+export function projectOutcome(b: SeedBatch, studentId: number) {
+  const team = teamOf(b.id, studentId);
+  const sub = team ? subOfTeam(team.id) : subOfSolo(b.id, studentId);
+  return { configured: !!state.configs[String(b.id)], status: sub ? latest(sub).status : null };
+}
+
 /** Project fields carried by the batch on GET /trainer/batches and GET /student/enrollments (used by learningHandlers.ts). */
 export function projectFieldsFor(b: SeedBatch) {
   const c = state.configs[String(b.id)];

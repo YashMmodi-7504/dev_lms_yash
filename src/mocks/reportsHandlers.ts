@@ -2,6 +2,7 @@ import { delay, http, HttpResponse } from "msw";
 import { seed, type SeedBatch } from "./adminHandlers";
 import { batchAttendancePcts } from "./learningHandlers";
 import { mockFailing } from "./sharedState";
+import { batchCertification } from "./certificatesHandlers";
 
 /**
  * In-browser fake API for ELAM-179 (admin dashboard and reports). Frontend testing only — not backend code.
@@ -20,14 +21,19 @@ import { mockFailing } from "./sharedState";
  *   attendance summary (S4F-2026-001 → 77.9%); null when nobody has been marked yet.
  *   avg_attendance_pct: the average over every evaluated student in scope (weighted by students, not batches).
  *
- * PLACEHOLDER DATA — completion and certification: courses and certificates are finished in Epic 5, so the
- * completed and certified counts below are made up per batch. completion_pct / certification_pct are those counts
- * ÷ enrolled students. The real definitions are a question for the backend (ELAM-178).
+ * Epic 5 — completion and certification come from the certificates mock (certificatesHandlers.ts), so they agree with
+ * the eligibility panel and the student certificates:
+ * - completion_pct: students whose course is complete (the same rule as COURSE_INCOMPLETE) ÷ enrolled students.
+ * - certification_pct (per batch): issued certificates ÷ evaluated students, for closed batches whose eligibility check
+ *   has finished; null ("—") for active batches. certification_rate_pct: the same over every such batch in scope
+ *   (null when there is none). Revoked and still-generating certificates don't count as issued.
+ * The real definitions are a question for the backend (ELAM-178 / ELAM-431).
  *
  * Test switches — localStorage.mockFail (comma-separated), read on every request:
  *   admin-reports       → GET /api/admin/reports returns 500
  *   admin-export        → the CSV export returns 500
  *   admin-export-json   → the CSV export returns 200 with a JSON body (the page must refuse it)
+ *   admin-export-no-filename → the CSV export has no Content-Disposition (the page falls back to its own name)
  *   admin-recent-batches → GET /api/batches returns 500 (in adminHandlers.ts)
  */
 
@@ -36,22 +42,11 @@ const same = (a: unknown, b: unknown) => String(a) === String(b);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const fail = (status: number, error_code: string, message: string) => HttpResponse.json({ success: false, error_code, message }, { status });
 
-/** PLACEHOLDER (until Epic 5): students who completed the course and who got a certificate, per batch id. */
-const PLACEHOLDER_OUTCOMES: Record<string, { completed: number; certified: number }> = {
-  "101": { completed: 19, certified: 0 }, // active
-  "102": { completed: 28, certified: 22 },
-  "103": { completed: 27, certified: 26 },
-  "104": { completed: 0, certified: 0 }, // no students yet → shown as "—"
-  "105": { completed: 22, certified: 20 },
-  "106": { completed: 2, certified: 0 }, // active
-};
-
 function batchRow(b: SeedBatch) {
   const students = seed.enrolledIn(b.id).size;
   const pcts = batchAttendancePcts(b).filter((p): p is number => p !== null);
-  const o = PLACEHOLDER_OUTCOMES[String(b.id)] ?? { completed: 0, certified: 0 };
-  const completed = Math.min(o.completed, students);
-  const certified = Math.min(o.certified, completed);
+  const c = batchCertification(b);
+  const completed = c.completed;
   return {
     batch_id: b.id,
     batch_code: b.batch_code,
@@ -60,11 +55,12 @@ function batchRow(b: SeedBatch) {
     students,
     attendance_pct: pcts.length ? round1(pcts.reduce((a, z) => a + z, 0) / pcts.length) : null,
     completion_pct: students ? round1((completed / students) * 100) : null,
-    certification_pct: students ? round1((certified / students) * 100) : null,
+    certification_pct: c.closed && c.evaluated ? round1((c.issued / c.evaluated) * 100) : null,
     // Internal sums for the totals; stripped before sending.
     _pcts: pcts,
     _completed: completed,
-    _certified: certified,
+    _issued: c.issued,
+    _evaluated: c.evaluated,
   };
 }
 
@@ -84,8 +80,9 @@ function buildReport(url: string) {
       ? new Set(list.map((b) => String(b.program_id))).size
       : seed.programs.length;
 
+  const evaluated = full.reduce((a, r) => a + r._evaluated, 0);
   const rows = full
-    .map(({ _pcts, _completed, _certified, ...r }) => r)
+    .map(({ _pcts, _completed, _issued, _evaluated, ...r }) => r)
     .sort((a, b) => a.batch_code.localeCompare(b.batch_code));
   return {
     total_programs,
@@ -93,7 +90,7 @@ function buildReport(url: string) {
     total_students: distinct.size,
     avg_attendance_pct: allPcts.length ? round1(allPcts.reduce((a, z) => a + z, 0) / allPcts.length) : null,
     completion_pct: enrolments ? round1((full.reduce((a, r) => a + r._completed, 0) / enrolments) * 100) : null,
-    certification_rate_pct: enrolments ? round1((full.reduce((a, r) => a + r._certified, 0) / enrolments) * 100) : null,
+    certification_rate_pct: evaluated ? round1((full.reduce((a, r) => a + r._issued, 0) / evaluated) * 100) : null,
     rows,
     generated_at: new Date().toISOString(),
   };
@@ -104,10 +101,32 @@ const csvCell = (v: string | number | null) => {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-function toCsv(report: ReturnType<typeof buildReport>) {
+/**
+ * Epic 5 (ELAM-439): the CSV starts with the six metrics (header row + one row, the same numbers as GET /api/admin/reports
+ * for the same filters), then a blank line, then the per-batch rows.
+ */
+function toCsv(report: ReturnType<typeof buildReport>, scope: { program: string; institution: string }) {
+  const metrics: (string | number | null)[][] = [
+    ["program", "institution", "total_programs", "total_batches", "total_students", "avg_attendance_pct", "completion_pct", "certification_rate_pct"],
+    [scope.program, scope.institution, report.total_programs, report.total_batches, report.total_students, report.avg_attendance_pct, report.completion_pct, report.certification_rate_pct],
+  ];
   const header = ["batch_code", "program", "institution", "students", "attendance_pct", "completion_pct", "certification_pct"];
-  const lines = [header, ...report.rows.map((r) => [r.batch_code, r.program_name, r.institution_name, r.students, r.attendance_pct, r.completion_pct, r.certification_pct])];
+  const lines = [...metrics, [], header, ...report.rows.map((r) => [r.batch_code, r.program_name, r.institution_name, r.students, r.attendance_pct, r.completion_pct, r.certification_pct])];
   return "\uFEFF" + lines.map((l) => l.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+
+const slug = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+/** Scope names and the download name: edunet-report-<yyyy-mm-dd>[-<program>][-<institution>].csv */
+function exportMeta(url: string) {
+  const sp = new URL(url).searchParams;
+  const program = seed.programs.find((p) => same(p.id, sp.get("program_id")));
+  const institution = seed.institutions.find((i) => same(i.id, sp.get("institution_id")));
+  const d = new Date();
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const day = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  const filename = ["edunet-report", day, program ? slug(program.name) : "", institution ? slug(institution.code) : ""].filter(Boolean).join("-") + ".csv";
+  return { filename, scope: { program: program?.name ?? "All programs", institution: institution?.name ?? "All institutions" } };
 }
 
 export const reportsHandlers = [
@@ -123,9 +142,10 @@ export const reportsHandlers = [
     if (request.headers.get("Authorization") !== ADMIN_AUTH) return fail(403, "FORBIDDEN", "Only a Super Admin can do this.");
     if (mockFailing("admin-export")) return fail(500, "INTERNAL_ERROR", "Something went wrong on the server. Please try again.");
     if (mockFailing("admin-export-json")) return HttpResponse.json({ success: true, data: buildReport(request.url) });
-    return new HttpResponse(toCsv(buildReport(request.url)), {
-      status: 200,
-      headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="edunet-report.csv"' },
-    });
+    const meta = exportMeta(request.url);
+    const headers: Record<string, string> = { "Content-Type": "text/csv; charset=utf-8", "Access-Control-Expose-Headers": "Content-Disposition" };
+    // admin-export-no-filename: no Content-Disposition, so the page uses its own fallback name.
+    if (!mockFailing("admin-export-no-filename")) headers["Content-Disposition"] = `attachment; filename="${meta.filename}"`;
+    return new HttpResponse(toCsv(buildReport(request.url), meta.scope), { status: 200, headers });
   }),
 ];

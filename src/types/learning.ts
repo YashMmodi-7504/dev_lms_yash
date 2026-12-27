@@ -5,6 +5,7 @@
  * the frontend never recalculates them.
  */
 import type { BatchStatus, EntityId, MaterialType } from "./admin";
+import type { BatchCertificate } from "./certification";
 import type { BatchProjectFields } from "./projects";
 
 export type Eligibility = "MEETS_REQUIREMENT" | "BELOW_REQUIREMENT" | "NOT_EVALUATED";
@@ -125,13 +126,8 @@ export interface Enrollment {
   attendance_pct?: number | null;
   min_attendance_pct?: number | null;
   eligibility?: Eligibility | null;
-}
-
-export type CertificateStatus = "ELIGIBLE" | "NOT_ELIGIBLE" | "PENDING";
-export interface CertificateInfo {
-  batch_code: string;
-  program_name?: string;
-  status: CertificateStatus;
+  /** Epic 5 (ELAM-31, assumed): the certificate for this batch; null or missing until the batch is closed. */
+  certificate?: BatchCertificate | null;
 }
 
 export interface StudentSummary {
@@ -139,8 +135,7 @@ export interface StudentSummary {
   total_batches: number;
   active_batches: number;
   closed_batches: number;
-  /** Optional: missing means "not available yet". Upcoming tests now come from GET /api/student/tests (types/tests.ts). */
-  certificates?: CertificateInfo[];
+  // Upcoming tests come from GET /api/student/tests (types/tests.ts); certificates from each enrollment (Epic 5).
 }
 
 // ---------- Course learning (ELAM-19 / ELAM-20) ----------

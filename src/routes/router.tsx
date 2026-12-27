@@ -6,10 +6,10 @@ import { LoginPage } from "@/pages/auth/LoginPage";
 import { ForcePasswordChangeModal } from "@/pages/auth/ForcePasswordChangeModal";
 import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
 import { ResetPasswordPage } from "@/pages/auth/ResetPasswordPage";
-import { PlaceholderPage as P } from "@/pages/PlaceholderPage";
 import { ForbiddenPage } from "@/pages/ForbiddenPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { HomePage } from "@/pages/public/HomePage";
+import { PublicVerifyPage } from "@/pages/public/PublicVerifyPage";
 import { ProgramsPage } from "@/pages/admin/programs/ProgramsPage";
 import { InstitutionManager } from "@/pages/admin/institutions/InstitutionManager";
 import { CourseListPage } from "@/pages/admin/courses/CourseListPage";
@@ -44,8 +44,8 @@ function TakeRedirect() {
 }
 
 /**
- * Every route from the blueprint (§3). Screens not built yet use PlaceholderPage;
- * its feature/component/day props are kept for developers only (never shown to users).
+ * Every route from the blueprint (§3). Epic 5 replaced the last PlaceholderPage (the public verify page);
+ * PlaceholderPage stays available for future screens.
  */
 export const router = createBrowserRouter([
   { path: "/", element: <HomePage /> }, // ELAM-104 — public home page
@@ -62,8 +62,9 @@ export const router = createBrowserRouter([
         ],
       },
       { path: "/reset-password", element: <ResetPasswordPage /> }, // ELAM-103
-      // F21 — unauthenticated QR verification
-      { path: "/verify/:certificateUid", element: <P title="Verify certificate" feature="F21" component="PublicVerifyPage" day={7} /> },
+      // ELAM-402 (F21) — public QR verification: no sign-in guard, public API client (no token, no sign-in redirect)
+      { path: "/verify/:certificateUid", element: <PublicVerifyPage /> },
+      { path: "/verify", element: <PublicVerifyPage /> }, // enter an ID by hand
     ],
   },
 

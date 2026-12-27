@@ -105,6 +105,12 @@ export interface Batch {
   end_date: string;
   status: BatchStatus;
   student_count: number;
+  /** Epic 5 (ELAM-29, assumed): whether the server allows closing this batch now. Missing = not sent (treated as allowed for an active batch). */
+  can_close?: boolean;
+  /** Epic 5 (assumed): why it can't be closed, in plain words, when can_close is false. */
+  close_blocked_reason?: string | null;
+  /** Epic 5 (assumed): when the batch was closed (ISO). */
+  closed_at?: string | null;
 }
 export type BatchInput = Pick<Batch, "program_id" | "institution_id" | "course_id" | "trainer_id" | "start_date" | "end_date">;
 

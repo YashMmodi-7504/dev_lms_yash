@@ -1,8 +1,8 @@
 # Edunet Unified LMS: API contract expected by the frontend
 
-> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). Updated 23 Dec 2026 with the admin dashboard and reports (ELAM-179 / ELAM-178, §2.12), and 24 Dec 2026 with the Epic 3 assessments: tests, test taking, results and retakes (ELAM-192, 194, 195, 196 against APIs ELAM-191, 192, 193, §2.13). Updated 25 Dec 2026 with the user directory's Browse by Program mode (ELAM-139: §2.5 `program_id` filter, §2.6 batch roster) and the test creation rework (ELAM-192: question selection, no publish step, SCHEDULED / OPEN / CLOSED; ELAM-275 student labels, §2.13). Updated 26 Dec 2026 with the Epic 4 capstone: project setup, team / solo participation, submission and trainer review (ELAM-25, 27, 333, 351 against APIs ELAM-24, 26, 87, 342, §2.14, models in §3, questions 71–84). If the backend needs a different shape, tell Yash and the frontend will adapt.
+> Generated from the frontend code on 21 Dec 2026, updated 22 Dec 2026 with student CSV import (ELAM-137 / ELAM-136) and the user directory (ELAM-139 / ELAM-138), and again with Epic 3 trainer and student screens (§2.8–2.11). Updated 23 Dec 2026 with the admin dashboard and reports (ELAM-179 / ELAM-178, §2.12), and 24 Dec 2026 with the Epic 3 assessments: tests, test taking, results and retakes (ELAM-192, 194, 195, 196 against APIs ELAM-191, 192, 193, §2.13). Updated 25 Dec 2026 with the user directory's Browse by Program mode (ELAM-139: §2.5 `program_id` filter, §2.6 batch roster) and the test creation rework (ELAM-192: question selection, no publish step, SCHEDULED / OPEN / CLOSED; ELAM-275 student labels, §2.13). Updated 26 Dec 2026 with the Epic 4 capstone: project setup, team / solo participation, submission and trainer review (ELAM-25, 27, 333, 351 against APIs ELAM-24, 26, 87, 342, §2.14, models in §3, questions 71–84). Updated 27 Dec 2026 with Epic 5 certification: batch closure and eligibility, student certificates, public verification, and the reports / CSV export check (ELAM-29, 31, 402, 420, 439 against APIs ELAM-28, 30, 88, 411, 431, §2.15, models in §3, questions 85–94; changes to §2.5, §2.10 and §2.12 are listed in §2.15). If the backend needs a different shape, tell Yash and the frontend will adapt.
 
-This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance), plus the Super Admin dashboard and reports with CSV export (ELAM-179), the Epic 3 assessments (trainer tests and results; student tests, test taking, results and retakes) and the Epic 4 capstone project (project setup, team or solo participation, submission, trainer review).
+This document lists every endpoint the frontend calls today, what it sends, what it expects back, and which error codes change what the user sees. It covers Epic 1 (auth), Epic 2 (Super Admin: programs, institutions, courses, batches, student CSV import, user directory) and Epic 3 (trainer dashboard, attendance, attendance summary, question bank; student dashboard, course learning, own attendance), plus the Super Admin dashboard and reports with CSV export (ELAM-179), the Epic 3 assessments (trainer tests and results; student tests, test taking, results and retakes) the Epic 4 capstone project (project setup, team or solo participation, submission, trainer review) and Epic 5 certification (batch closure and eligibility, student certificates, public verification).
 
 **Sources (read these if anything here is unclear):**
 
@@ -16,9 +16,10 @@ This document lists every endpoint the frontend calls today, what it sends, what
 | Admin reports and CSV export (ELAM-179) | `src/api/reports.ts`, `src/types/reports.ts` |
 | Assessments: tests, attempts, results, retakes (Epic 3) | `src/api/tests.ts`, `src/types/tests.ts` |
 | Capstone project: setup, teams, submissions, reviews (Epic 4) | `src/api/projects.ts`, `src/types/projects.ts` |
+| Certification: close batch, eligibility, certificates, public verify (Epic 5) | `src/api/certification.ts`, `src/api/publicClient.ts`, `src/types/certification.ts`; file downloads in `src/lib/download.ts` (`getFile`, `filenameFromContentDisposition`, `readBlobError`, `saveBlob`) |
 | Error code names | `src/api/errorCodes.ts` (Epic 4 codes: `ProjectError` in `src/api/projects.ts`) |
 | How refused deletes/archives are explained | `src/lib/lifecycle.ts` |
-| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin), `src/mocks/learningHandlers.ts` (trainer and student), `src/mocks/reportsHandlers.ts` (admin reports), `src/mocks/testsHandlers.ts` (assessments), `src/mocks/projectsHandlers.ts` (capstone project) |
+| Working reference implementation (fake API) | `src/mocks/handlers.ts` (auth), `src/mocks/adminHandlers.ts` (Super Admin), `src/mocks/learningHandlers.ts` (trainer and student), `src/mocks/reportsHandlers.ts` (admin reports), `src/mocks/testsHandlers.ts` (assessments), `src/mocks/projectsHandlers.ts` (capstone project), `src/mocks/certificatesHandlers.ts` (certification) |
 
 **Status labels used below:**
 - **Named in Jira**: the ticket names this endpoint.
@@ -147,7 +148,7 @@ After login the frontend routes by `user.role`: `SUPER_ADMIN` → `/admin`, `TRA
 |---|---|---|---|---|---|---|
 | `GET /api/batches` | Batch list, ELAM-49 | Super Admin | none (search and filters run in the browser today) | `Batch[]` | — | **Assumed (please confirm)** |
 | `GET /api/batches?program_id=:id` | Users › Browse by Program: institutions and batches of one program (ELAM-322, 323) | Super Admin | query `program_id` | `Batch[]` of that program. **The frontend also filters by `program_id` in the browser**, in case the server ignores the parameter. The institutions level is built from these batches (one card per `institution_id`, with the batch count within the program); code, district and state come from `GET /api/institutions` | — | **Assumed by frontend — please confirm** |
-| `GET /api/batches/:id` | Batch detail page | Super Admin | none | `Batch` | 404 (shows "Batch not found") | Named in Jira |
+| `GET /api/batches/:id` | Batch detail page | Super Admin | none | `Batch`. **Epic 5 (assumed):** also `can_close?`, `close_blocked_reason?`, `closed_at?` (§2.15) | 404 (shows "Batch not found") | Named in Jira |
 | `POST /api/batches` | Create batch, ELAM-50 | Super Admin | `BatchInput` (§3) | `Batch` with a server-generated `batch_code`, `status: "ACTIVE"`, `student_count: 0` | 400 `VALIDATION_ERROR` (missing pick; end date not after start); 409 `ENTITY_ARCHIVED_FOR_NEW_BATCH` (archived program or institution) | Named in Jira |
 | `PUT /api/batches/:id` | Edit batch, ELAM-134 | Super Admin | `BatchInput` (never `batch_code`) | `Batch` (same `batch_code`) | same as create, but keeping the batch's **existing** archived program/institution is allowed; 404 | Named in Jira |
 | `DELETE /api/batches/:id` | Delete batch, ELAM-135 | Super Admin | none | `null` | 409 `BATCH_HAS_RECORDS` (has students, attendance or results); 404 | Named in Jira |
@@ -202,8 +203,8 @@ If `error_csv_url` is absent, the browser builds the error file itself from the 
 
 | Method and path | Used by | Request | Success `data` | Errors | Status |
 |---|---|---|---|---|---|
-| `GET /api/student/enrollments` | Dashboard batches (ELAM-58, 208) | none | `[{ batch: LearningBatch, program: { id?, name }, progress_pct?: number|null, attendance_pct?: number|null, min_attendance_pct?, eligibility? }]`. Missing `progress_pct` / `eligibility` → "Not available yet" | — | Path named in Jira (ELAM-210); **per-batch fields assumed** |
-| `GET /api/student/dashboard/summary` | Cards (ELAM-59) and certificates (ELAM-209) | none | `{ total_programs, total_batches, active_batches, closed_batches, certificates?: [{ batch_code, program_name?, status: "ELIGIBLE"|"NOT_ELIGIBLE"|"PENDING" }] }`. A missing `certificates` shows "not available yet". **`upcoming_tests` is no longer read:** the dashboard's upcoming tests now come from `GET /api/student/tests` (§2.13) | — | Path named in Jira; **certificates are placeholders — that feature doesn't exist yet** |
+| `GET /api/student/enrollments` | Dashboard batches (ELAM-58, 208) and, since Epic 5, the Certificates section (ELAM-31) | none | `[{ batch: LearningBatch, program: { id?, name }, progress_pct?: number|null, attendance_pct?: number|null, min_attendance_pct?, eligibility?, certificate?: BatchCertificate|null }]`. Missing `progress_pct` / `eligibility` → "Not available yet". `certificate` (§2.15, §3) null or missing → "Available after the batch is closed" | — | Path named in Jira (ELAM-210); **per-batch fields assumed** |
+| `GET /api/student/dashboard/summary` | Cards (ELAM-59) | none | `{ total_programs, total_batches, active_batches, closed_batches }`. **Epic 5: `certificates` is no longer read** (it was a placeholder list); certificates come from each enrollment's `certificate`. **`upcoming_tests` is no longer read** either: upcoming tests come from `GET /api/student/tests` (§2.13) | — | Path named in Jira |
 | `GET /api/student/batches/:id/course` | Course learning (ELAM-62, 63, 217) | none | `{ batch, course: { id, title, description, is_published? }, modules: [{ id, title, sequence_order, material_type: "PDF"|"VIDEO_LINK"|null, material_url: string|null, materials?: [{ type, url, title? }], completed }], progress_pct, completed_count?, total_modules? }`. Modules in server order. `materials` (several per module) wins over the single `material_type`/`material_url` | 409 **`COURSE_NOT_PUBLISHED`** (assumed; `course.is_published: false` is handled the same) → "This course isn't published yet"; 403 (not enrolled); 404 | Named in Jira (ELAM-218); `materials`, counts and the not-published code assumed |
 | `POST /api/student/modules/:id/complete` | Mark as complete (ELAM-216) | none | `{ module_id, completed: true, progress_pct, completed_count?, total_modules? }`. Must be idempotent: a second call returns the same | 403; 404; 409 `COURSE_NOT_PUBLISHED` | Named in Jira (ELAM-218) |
 | `GET /api/student/batches/:id/attendance-summary` | My attendance (ELAM-241) and dashboard | none | `{ batch, min_attendance_pct, present, absent, total_recorded, attendance_pct: number|null, eligibility, sessions?: [{ date, topic, status: "PRESENT"|"ABSENT"|null }] }` | 403; 404 | Named in Jira (ELAM-237); `sessions` optional |
@@ -221,14 +222,15 @@ Everything in this section is **Assumed by frontend — please confirm.** Super 
 | Method and path | Used by | Request | Success `data` | Errors | Status |
 |---|---|---|---|---|---|
 | `GET /api/admin/reports` | `/admin` KPI cards (no filters) and `/admin/reports` metric cards and breakdown | Query `program_id?`, `institution_id?` (left out = all) | `Report` (§3): `{ total_programs, total_batches, total_students, avg_attendance_pct, completion_pct, certification_rate_pct, rows?, generated_at? }` | 403; 500 → the section shows its error with Retry | **Assumed by frontend — please confirm** |
-| `GET /api/admin/reports/export.csv` | **Export CSV** on `/admin/reports` | Same query as above | **Not wrapped**: the CSV file itself, `Content-Type: text/csv; charset=utf-8`. The mock sends UTF-8 with a BOM and these columns: `batch_code, program, institution, students, attendance_pct, completion_pct, certification_pct` (one line per row of `rows`) | Any error → toast "Export didn't work" with **Retry**. A JSON body (even with status 200) is refused: "The server didn't send a CSV file" | **Assumed by frontend — please confirm** |
+| `GET /api/admin/reports/export.csv` | **Export CSV** on `/admin/reports` | Same query as above | **Not wrapped**: the CSV file itself, `Content-Type: text/csv; charset=utf-8`, with `Content-Disposition: attachment; filename="…"` (and `Access-Control-Expose-Headers: Content-Disposition`). The mock sends UTF-8 with a BOM: first the six metrics (header `program, institution, total_programs, total_batches, total_students, avg_attendance_pct, completion_pct, certification_rate_pct` and one row, the same numbers as `GET /api/admin/reports` for the same filters), a blank line, then the per-batch columns `batch_code, program, institution, students, attendance_pct, completion_pct, certification_pct` (Epic 5 added the metrics block) | Any error → toast "Export didn't work" with **Retry**. A JSON body (even with status 200) is refused: "The server didn't send a CSV file" | **Assumed by frontend — please confirm** |
 | `GET /api/batches` | `/admin` Recent batches (the UI sorts by `start_date`, newest first, and shows 5) | none | `Batch[]` (§2.5) | 500 → section error with Retry | Same endpoint as the Batches page |
 | `GET /api/users?email_status=FAILED&page=1&limit=1` | `/admin` "N invites failed" | — | `{ items, total, page, limit }`; only `total` is read | 500 → section error with Retry | Same endpoint as the user directory (§2.6) |
 
 - **Every number is shown as sent.** `0` is shown as 0; a missing or `null` value is shown as "—". Percentages are never recalculated or averaged in the browser; the breakdown table only sorts and searches the server's `rows`.
 - **`rows` is optional.** Without it the page shows the cards and "A breakdown by batch isn't available for this report."
 - **No data:** `total_batches: 0` and empty or missing `rows` → "No data for this filter".
-- **Download:** the frontend calls the export through its API client (so the `Authorization` header is sent) with `responseType: "blob"` and saves it as `edunet-report-<program|all>-<institution|all>-<YYYYMMDD-HHmm>.csv` (names slugified, local time). `Content-Disposition` is not read.
+- **Download (changed in Epic 5, ELAM-439):** the frontend calls the export through `getFile` (API client, so the `Authorization` header is sent; JSON error bodies read as normal errors) and saves it under the **`Content-Disposition` file name**. If that header is missing or can't be read, the fallback is `edunet-report-<yyyy-mm-dd>[-<program>][-<institution code>].csv` (slugified, local date; parts left out when not filtered). Before Epic 5 the name was always made in the browser (`edunet-report-<program|all>-<institution|all>-<YYYYMMDD-HHmm>.csv`).
+- **Percentages** are shown exactly as sent (`58.25` → "58.25%"); before Epic 5 the cards rounded to one decimal in the browser.
 - **Filters:** the program and institution lists come from `GET /api/programs` and `GET /api/institutions` and include archived records (marked "(archived)"), so past results can still be reported.
 
 ### 2.13 Assessments: tests (ELAM-192 UI / API ELAM-191), test taking (ELAM-194 UI / API ELAM-192), results (ELAM-195 UI / API ELAM-193), retakes (ELAM-196 UI)
@@ -289,6 +291,27 @@ Everything in this section is **Assumed by frontend — please confirm.** Super 
 **Review statuses.** `SUBMITTED` → "Submitted", `UNDER_REVIEW` → "Under review", `NEEDS_CHANGES` → "Needs changes", `APPROVED` → "Approved". A new version after Needs changes arrives as `SUBMITTED` with `version > 1` and is labelled "Resubmitted — needs review". Approved is final: the review is read-only and the student can't resubmit.
 
 **Resubmission.** Allowed only when the latest version is `NEEDS_CHANGES` and the deadline hasn't passed (`can_resubmit`); it adds version N+1 and keeps the earlier versions with their reviews (newest first on screen). The student confirms "This replaces your previous submission".
+
+### 2.15 Certification: batch closure and eligibility (ELAM-29 UI / API ELAM-28), student certificates (ELAM-31 UI / API ELAM-30), public verification (ELAM-402 UI / API ELAM-88), reports check (ELAM-420 / ELAM-439, APIs ELAM-411 / ELAM-431)
+
+**Rules the frontend relies on.** The server decides eligibility, certificate status and validity; the browser only shows what it sends (counts come from `summary`, never counted in the browser; reasons are shown with their `message`). Jira doesn't name these endpoints, so **every path and shape below is assumed by the frontend — please confirm** (questions 85–94).
+
+| Method and path | Used by | Who | Request | Success `data` | Errors | Status |
+|---|---|---|---|---|---|---|
+| `GET /api/batches`, `GET /api/batches/:id` (extra fields) | Close batch button (ELAM-80) | Super Admin | — | each `Batch` may carry `can_close?: boolean`, `close_blocked_reason?: string|null`, `closed_at?: string|null`. Button shown for `ACTIVE` batches only; disabled with `close_blocked_reason` when `can_close === false`; hidden for `CLOSED` | — | **Assumed by frontend — please confirm** |
+| `POST /api/admin/batches/:id/close` | Close batch, after a confirm (ELAM-81, 380) | Super Admin | none | `{ batch: { id, status: "CLOSED", closedAt }, eligibility: { status: "PENDING" | "COMPLETED" } }`. The page shows "Closed" only after this succeeds (it refetches the batch) | 409 **`BATCH_ALREADY_CLOSED`**; 422 **`BATCH_NOT_CLOSABLE`** (e.g. not started; the `message` is shown); 403; 404 | **Assumed by frontend — please confirm** |
+| `GET /api/admin/batches/:id/eligibility` | Eligibility panel on a closed batch (ELAM-377–379, 381) | Super Admin | none | `EligibilityResults` (§3): `{ status: "PENDING" | "COMPLETED", summary: { evaluated, eligible, notEligible }, students: [{ studentId, name, email, status: "ELIGIBLE" | "NOT_ELIGIBLE", reasons: [{ code, message, required?, actual? }] }] }`. While `PENDING` the page polls every 5 s and shows no rows | 409 `BATCH_NOT_CLOSED` (mock); 403 → "You don't have access…"; other → error with Retry | **Assumed by frontend — please confirm** |
+| `GET /api/student/enrollments` (extra field) | Certificates section (ELAM-84, 85, 389) | Student | — | each item may carry `certificate: { status: "NOT_ELIGIBLE" | "ELIGIBLE" | "ISSUED" | "REVOKED" | null, certificateUid?, issuedAt?, reasons?: [{ code, message }] }`; null / missing = batch not closed | — | **Assumed by frontend — please confirm** |
+| `GET /api/student/batches/:id/certificate` | Preview and Download (ELAM-390, 391) | Student (own batch) | none; sent **with** the token as a blob (`getFile`) | **Not wrapped**: `application/pdf`, only when `ISSUED`. `Content-Disposition` gives the file name (fallback `Edunet-Certificate-<batchCode>-<certificateUid>.pdf`) | JSON error body: 404 **`CERTIFICATE_NOT_FOUND`**; 409 **`CERTIFICATE_NOT_ISSUED`**; 410 (or 409) **`CERTIFICATE_REVOKED`**; 403 → plain toast | Path from the ticket; codes **assumed** |
+| `GET /api/public/verify/:certificateUid` | Public page `/verify/:certificateUid` (ELAM-403–409) | **Anyone, no token** (separate client: no `Authorization` header, no sign-in redirect on 401) | none. The page refuses IDs that aren't 1–128 of `[A-Za-z0-9_-]` without calling | `{ status: "VALID", certificate: { studentName, programName, issuedAt } }`. Not found: **404 or** `200 { status: "NOT_FOUND" }` (both handled). Any other status (e.g. `REVOKED`) → "This certificate cannot be verified" — never shown as valid. Details only shown for `VALID` | 0 / 5xx → "We couldn't check this right now" + Retry (one request per ID, no automatic retry) | **Assumed by frontend — please confirm** |
+| `GET /api/admin/reports`, `GET /api/admin/reports/export.csv` | Reports and export (ELAM-420, 439) | Super Admin | query `program_id?`, `institution_id?` (left out = all) | as §2.12 | as §2.12 | **Assumed — query names please confirm** |
+
+**Changes to earlier sections made by Epic 5** (please check they suit the backend):
+1. §2.5 — `Batch` may carry `can_close`, `close_blocked_reason`, `closed_at` (new, optional).
+2. §2.10 — enrollments may carry `certificate`; the summary's placeholder `certificates` list is no longer read.
+3. §2.12 — the export's file name now comes from `Content-Disposition` (needs `Access-Control-Expose-Headers: Content-Disposition`), with a new fallback name; the mock CSV gained a six-metric block before the per-batch rows; percentages are shown exactly as sent.
+
+**Files from the API.** PDFs and CSVs are fetched as blobs through the normal API instance (`getFile`): the token is sent, `{ success, data }` isn't unwrapped, a JSON error body inside the blob becomes the usual error, and a 401 still signs the user out. The browser can only read `Content-Disposition` if the response sends **`Access-Control-Expose-Headers: Content-Disposition`**.
 
 ---
 
@@ -560,6 +583,43 @@ interface SubmissionDetail extends SubmissionVersion {
   history?: SubmissionVersion[]; score_min?: number | null; score_max?: number | null;   // default 0–100
 }
 interface ReviewInput { score: number; feedback: string; status: "APPROVED" | "NEEDS_CHANGES"; version?: number; }
+```
+
+### Certification (Epic 5; all assumed — see §2.15)
+
+```ts
+// POST /api/admin/batches/:id/close
+interface CloseBatchResult { batch: { id: number | string; status: "CLOSED"; closedAt: string }; eligibility: { status: "PENDING" | "COMPLETED" } }
+
+// GET /api/admin/batches/:id/eligibility
+interface EligibilityResults {
+  status: "PENDING" | "COMPLETED";                 // PENDING: summary zeros, students [] (the UI shows no rows)
+  summary: { evaluated: number; eligible: number; notEligible: number };
+  students: {
+    studentId: number | string; name: string; email: string;
+    status: "ELIGIBLE" | "NOT_ELIGIBLE";
+    reasons: { code: "ATTENDANCE_BELOW_MIN" | "ASSESSMENT_BELOW_MIN" | "COURSE_INCOMPLETE" | "PROJECT_NOT_APPROVED" | string;
+               message: string;                    // shown exactly, e.g. "Attendance 62% — minimum 75%"
+               required?: number | null; actual?: number | null }[];   // only for a small "62% / 75%" chip
+  }[];
+}
+
+// On each GET /api/student/enrollments item
+interface BatchCertificate {
+  status: "NOT_ELIGIBLE" | "ELIGIBLE" | "ISSUED" | "REVOKED" | null;   // null = batch not closed yet
+  certificateUid?: string | null;                  // shown with a Copy button when ISSUED
+  issuedAt?: string | null;                        // ISO
+  reasons?: { code: string; message: string }[] | null;   // NOT_ELIGIBLE: shown as a list
+}
+
+// GET /api/public/verify/:certificateUid (no auth)
+interface VerifyResult {
+  status: "VALID" | "NOT_FOUND" | string;          // anything but VALID is never shown as valid
+  certificate?: { studentName: string; programName: string; issuedAt: string } | null;   // only read when VALID
+}
+
+// Batch (§2.5) — optional Epic 5 fields
+interface BatchCloseFields { can_close?: boolean; close_blocked_reason?: string | null; closed_at?: string | null }
 ```
 
 ---
@@ -840,10 +900,11 @@ POST /api/batches/101/import-students   (multipart, field "file")
 | Admin endpoints without a valid admin token | Would log the user out on 401 | Returns 403 `FORBIDDEN`, never 401 |
 | Login vs user directory | One backend user table | Separate lists. Only deactivation is linked: deactivating a demo login account (Ravi, Priya) makes its login return `AUTH_ACCOUNT_INACTIVE` |
 | Invite delivery | Shows `email_status` as sent | New users start `PENDING` and become `SENT` after about 4 s; emails containing `fail` / `invalid` become `FAILED` |
-| Epic 3 failure switches | — | `localStorage.mockFail` (comma-separated: `trainer-summary`, `trainer-batches`, `sessions`, `session`, `create-session`, `save-attendance`, `attendance-summary`, `questions`, `create-question`, `student-summary`, `student-enrollments`, `course`, `complete-module`, `my-attendance`) → 500 for that endpoint; `localStorage.mockPlaceholders = "off"` drops the placeholder certificates |
+| Epic 3 failure switches | — | `localStorage.mockFail` (comma-separated: `trainer-summary`, `trainer-batches`, `sessions`, `session`, `create-session`, `save-attendance`, `attendance-summary`, `questions`, `create-question`, `student-summary`, `student-enrollments`, `course`, `complete-module`, `my-attendance`) → 500 for that endpoint (the placeholder certificates and `mockPlaceholders` switch were removed in Epic 5) |
 | Assessments (Epic 3) | Shows the server's status, scores and retake eligibility | `testsHandlers.ts` works them out from the same batches, banks, students, attendance and program rules: max attempts = 1 + `max_retakes`, pass = best ≥ `pass_pct`, deadline = start + duration with a 15 s grace, timed-out attempts graded once from the last autosave. Tests and attempts are kept in `sessionStorage` (`edunet.mock.tests`) so a refresh resumes. Switches: `mockFail` `tests-list`, `test-start`, `autosave` (fails twice, then succeeds), `submit`; `localStorage.mockQuickTestMinutes` sets "Quick check" to N minutes (default 2) |
-| Admin reports (ELAM-179) | Shows the server's numbers | Built from the same seed as the other screens: 5 programs, 7 batches (S4FA-2026-001 added for Epic 4), 49 distinct students; attendance per batch = the trainer attendance summary average (S4F-2026-001 → 77.9%); overall attendance = average over every evaluated student in scope. **Completion and certification are PLACEHOLDER counts per batch until Epic 5.** Switches: `admin-reports` (500), `admin-export` (500), `admin-export-json` (200 with a JSON body), `admin-recent-batches` (`GET /batches` → 500, which also breaks the Batches page) |
+| Admin reports (ELAM-179) | Shows the server's numbers | Built from the same seed as the other screens: 5 programs, 9 batches (S4FA-2026-001 added for Epic 4; S4F-2025-008 and S4F-2025-009 for Epic 5), 49 distinct students; attendance per batch = the trainer attendance summary average (S4F-2026-001 → 77.9%); overall attendance = average over every evaluated student in scope. **Epic 5:** completion = students whose course is complete ÷ enrolled; certification = issued ÷ evaluated in closed batches (null for active batches), from the certificates mock, so it agrees with the eligibility panel. The CSV starts with the six metrics. Switches: `admin-reports` (500), `admin-export` (500), `admin-export-json` (200 with a JSON body), `admin-export-no-filename` (no `Content-Disposition`), `admin-recent-batches` (`GET /batches` → 500, which also breaks the Batches page) |
 | Capstone project (Epic 4) | Shows the server's rules, statuses and `can_submit` / `can_resubmit` / `reason` | `projectsHandlers.ts` works them out from the seed: S4F-2026-001 configured (deadline passed; Priya a regular member of S4F-T-0001, v1 Needs changes), S4F-2026-003 not configured (Priya unregistered, TEAM max 3), S4FA-2026-001 (BOTH, max 3; Priya unregistered; teams S4FA-T-0001…0003 and two solo students covering every status incl. a v2 resubmission), AICTE-2025-004 closed (SOLO; Priya solo, Approved). Kept in `sessionStorage` (`edunet.mock.projects.v1`), so the trainer and student see each other's changes in the same tab. Files are not stored; downloads return generated bytes. Switches: `mockFail` `project-config`, `available-students`, `team-create` (also solo), `my-team`, `project-submit`, `project-submissions` (list and details), `project-review`; `localStorage.mockSlowUpload = "on"` delays uploads by 4 s |
+| Certification (Epic 5) | Shows the server's eligibility, certificate status and verify result; never works them out | `certificatesHandlers.ts` stands in for the backend: eligibility from the same attendance, closed-test scores, course progress and project reviews as the other screens, with the program's `min_attendance_pct`, `pass_pct` and `project_required`; batches closed before Epic 5 use fixed per-student records where data is missing. Closing S4F-2026-003 → `PENDING` for about 3 s, then `COMPLETED` (3 eligible, 9 not; Priya has 2 reasons). Priya: AICTE-2025-004 NOT_ELIGIBLE (2 reasons), S4F-2025-008 ELIGIBLE (PDFs generating), S4F-2025-009 ISSUED (`q8Zt3VnK7LmP2xR9wBc4Hs6J`), FDP-2024-001 REVOKED (`R3vK9mT2pX7bN4qL8sW1yZ6d`), active batches null. Real PDFs via `pdf-lib` + `qrcode` (dev dependencies, loaded only by the mock), QR → `<origin>/verify/<id>`. Verify: unknown → 404; revoked → `200 { status: "REVOKED" }`; `test-not-found-200` → `200 { status: "NOT_FOUND" }`; `test-server-error` → 500. In memory (a reload reopens S4F-2026-003). Switches: `mockFail` `close-batch`, `eligibility`, `certificate-pdf`, `verify` |
 | Uploaded PDFs | Opens `material_url` as given | `/files/…` URLs become small generated PDFs (`blob:` URLs) |
 | CSV test switches | — | File names `server-error.csv` (500), `weird.csv` (unexpected shape), `*legacy*` (older `errors` shape), `*with-url*` / `*broken-url*` (`error_csv_url` that works / 404s) |
 
@@ -960,3 +1021,16 @@ POST /api/batches/101/import-students   (multipart, field "file")
 82. **Stale reviews:** will the review body accept `version` and refuse a review of an older version with 409 `NOT_LATEST_VERSION`? Who sets `UNDER_REVIEW` (opening the details? an explicit action?) — the UI never sends it.
 83. **Error codes:** please confirm the names and statuses: `PROJECT_NOT_CONFIGURED`, `DEADLINE_OUT_OF_RANGE`, `ALREADY_IN_TEAM`, `STUDENT_NOT_IN_BATCH`, `TEAM_SIZE_EXCEEDED`, `SOLO_NOT_ALLOWED`, `TEAM_NOT_ALLOWED`, `NOT_TEAM_LEADER`, `CANNOT_REMOVE_LEADER`, `NOT_REGISTERED`, `DEADLINE_PASSED`, `ALREADY_APPROVED`, `RESUBMIT_NOT_ALLOWED`, `INVALID_FILE`, `INVALID_REPO_URL`, `INVALID_REVIEW_STATUS`, `SCORE_OUT_OF_RANGE`, `NOT_LATEST_VERSION`, `BATCH_CLOSED`.
 84. **Closed and passed:** after the deadline, can a team still be formed or a solo registration made (the UI hides both)? Can a trainer still review after the batch is closed (the mock allows it)?
+
+**Epic 5 certification (ELAM-28, 30, 88, 411, 431) — please confirm:**
+
+85. **Close batch:** is it `POST /api/admin/batches/:id/close`, returning `{ batch: { id, status, closedAt }, eligibility: { status } }`? Is the eligibility check **asynchronous** (`PENDING`, then `COMPLETED`) or done in the same request? Codes `BATCH_ALREADY_CLOSED` (409) and `BATCH_NOT_CLOSABLE` (422) — right? When is a batch not closable (not started? before the end date? no students?)
+86. **Can-close flag:** will batches carry `can_close` and `close_blocked_reason` (and `closed_at`), so the UI never guesses? Or should the UI just try and show the server's refusal?
+87. **Eligibility results:** is it `GET /api/admin/batches/:id/eligibility` with `{ status, summary: { evaluated, eligible, notEligible }, students: [...] }`? Are names camelCase (`studentId`, `notEligible`, `closedAt`) as in the ticket, while other endpoints use snake_case? Is it paged for big batches?
+88. **Reason format:** are the reason codes `ATTENDANCE_BELOW_MIN`, `ASSESSMENT_BELOW_MIN`, `COURSE_INCOMPLETE`, `PROJECT_NOT_APPROVED`, each with a ready-to-show `message` and optional `required` / `actual` numbers (percent)? Are there other codes?
+89. **Certificate status for the student:** does each `GET /api/student/enrollments` item carry `certificate: { status, certificateUid?, issuedAt?, reasons? }` (null until the batch closes), or is there a separate endpoint (e.g. `GET /api/student/certificates`)? What status does a student see while the batch's eligibility is still `PENDING`?
+90. **Certificate download errors:** for `GET /api/student/batches/:id/certificate`, please confirm `404 CERTIFICATE_NOT_FOUND`, `409 CERTIFICATE_NOT_ISSUED`, and revoked as `410` or `409 CERTIFICATE_REVOKED`. Is the same endpoint used for inline preview (`Content-Disposition: inline`)?
+91. **Verify not found:** does `GET /api/public/verify/:uid` answer **404** or **200 `{ status: "NOT_FOUND" }`** for an unknown ID (the UI handles both)? What does a **revoked** ID return (the UI shows "cannot be verified" for any status other than VALID)? Is there rate limiting (and a 429 the UI should word)?
+92. **Report query names:** are the filters `program_id` and `institution_id` on both `GET /api/admin/reports` and `GET /api/admin/reports/export.csv`? How are completion % and certification rate defined (the mock: completed ÷ enrolled; issued ÷ evaluated in closed batches)?
+93. **CORS:** please send **`Access-Control-Expose-Headers: Content-Disposition`** on the PDF and CSV responses, or the browser can't read the file name (the UI then falls back to its own name).
+94. **File names:** what is the PDF file name format (the UI's fallback is `Edunet-Certificate-<batchCode>-<certificateUid>.pdf`) and the CSV name format (fallback `edunet-report-<yyyy-mm-dd>[-<program>][-<institution>].csv`)? Does the CSV keep the six-metric block plus per-batch rows, or only one of them?

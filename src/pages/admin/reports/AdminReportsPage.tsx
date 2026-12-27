@@ -4,10 +4,10 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Download, Loader2, Search, X } from "l
 import { toast } from "sonner";
 import type { ApiError } from "@/api/client";
 import { useInstitutions, usePrograms } from "@/api/admin";
-import { EXPORT_NOT_CSV, exportReportCsv, slugify, useReport } from "@/api/reports";
+import { EXPORT_NOT_CSV, exportReportCsv, fallbackReportName, reportPct, useReport } from "@/api/reports";
 import type { Institution, Program } from "@/types/admin";
 import type { ReportFilters, ReportRow } from "@/types/reports";
-import { downloadBlob, fileStamp, formatDateTime } from "@/lib/download";
+import { formatDateTime, isoDay, saveBlob } from "@/lib/download";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ReportCards, ReportCardsSkeleton } from "@/components/admin/ReportCards";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ListSkeleton, pct, SectionTitle } from "@/components/learning/shared";
+import { ListSkeleton, SectionTitle } from "@/components/learning/shared";
 
 type Named = Pick<Program, "id" | "name" | "status"> | Pick<Institution, "id" | "name" | "status">;
 
@@ -65,6 +65,7 @@ function exportErrorMessage(e: unknown) {
  * ELAM-179 · T19 — Reports at /admin/reports (older spec ELAM-84 AdminAnalyticsDashboard, F22–23).
  * Program and institution filters live in the URL (?program_id=&institution_id=); changing one refetches.
  * Export CSV downloads GET /api/admin/reports/export.csv with the same filters.
+ * Epic 5 (ELAM-420 / ELAM-439 check): percentages are shown exactly as sent; the CSV name comes from Content-Disposition.
  */
 export function AdminReportsPage() {
   const [sp, setSp] = useSearchParams();
@@ -116,9 +117,14 @@ export function AdminReportsPage() {
     inFlight.current = true;
     setExporting(true);
     try {
-      const blob = await exportReportCsv(f);
-      const filename = `edunet-report-${f.program_id ? slugify(names.program ?? `program-${f.program_id}`) : "all"}-${f.institution_id ? slugify(names.institution ?? `institution-${f.institution_id}`) : "all"}-${fileStamp()}.csv`;
-      downloadBlob(blob, filename);
+      const { blob, filename: fromServer } = await exportReportCsv(f);
+      // Name from Content-Disposition; otherwise edunet-report-<yyyy-mm-dd>[-<program>][-<institution>].csv
+      const filename = fromServer ?? fallbackReportName(
+        isoDay(),
+        f.program_id ? names.program ?? `program-${f.program_id}` : undefined,
+        f.institution_id ? names.institution ?? `institution-${f.institution_id}` : undefined,
+      );
+      saveBlob(blob, filename);
       toast.success("Report downloaded", { description: filename });
     } catch (e) {
       toast.error("Export didn't work", {
@@ -152,7 +158,7 @@ export function AdminReportsPage() {
         description="Attendance, completion and certification results. Filter by program or institution, then export the same view as a CSV file."
         actions={
           <Button
-            onClick={() => void runExport(filters, { program: program?.name, institution: institution?.name })}
+            onClick={() => void runExport(filters, { program: program?.name, institution: institution?.code ?? institution?.name })}
             disabled={exporting}
             aria-busy={exporting}
             data-testid="export-csv"
@@ -284,9 +290,9 @@ export function AdminReportsPage() {
                           <TableCell className="min-w-48">{r.program_name || "—"}</TableCell>
                           <TableCell className="min-w-48">{r.institution_name || "—"}</TableCell>
                           <TableCell className="text-right tabular-nums">{r.students ?? "—"}</TableCell>
-                          <TableCell className="text-right tabular-nums">{pct(r.attendance_pct)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{pct(r.completion_pct)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{pct(r.certification_pct)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{reportPct(r.attendance_pct)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{reportPct(r.completion_pct)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{reportPct(r.certification_pct)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

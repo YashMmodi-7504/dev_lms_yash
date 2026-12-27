@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Pencil, Trash2 } from "lucide-react";
+import { Lock, Pencil, Trash2 } from "lucide-react";
 import { useBatch, useDeleteBatch } from "@/api/admin";
 import type { ApiError } from "@/api/client";
 import { formatDate } from "@/lib/catalog";
@@ -12,10 +12,14 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import { BatchCreatorModal } from "./BatchCreatorModal";
 import { BatchStatusBadge, deleteBatchCopy } from "./BatchListPage";
 import { StudentCsvUploader } from "./StudentCsvUploader";
+import { CloseBatchDialog } from "@/components/certification/CloseBatchDialog";
+import { EligibilityPanel } from "@/components/certification/EligibilityPanel";
 
 /**
  * ELAM-14 · T13 — Batch detail at /admin/batches/:id: info card with Edit (ELAM-134) and Delete (ELAM-135).
  * ELAM-137 · T15 — the student CSV import card sits under it.
+ * ELAM-29 · T48 — Close batch (Super Admin; the route is Super Admin only) and, once closed, the eligibility panel.
+ * Whether a batch can be closed comes from the server (status, can_close, close_blocked_reason).
  */
 export function BatchDetailPage() {
   const { id = "" } = useParams();
@@ -24,6 +28,7 @@ export function BatchDetailPage() {
   const del = useDeleteBatch();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [closeOpen, setCloseOpen] = useState(false);
 
   if (isLoading) return <LoadingState label="Loading batch…" />;
   if (isError || !batch) {
@@ -44,7 +49,10 @@ export function BatchDetailPage() {
     ["Start date", formatDate(batch.start_date)],
     ["End date", formatDate(batch.end_date)],
     ["Students", batch.student_count],
+    ...(batch.status === "CLOSED" && batch.closed_at ? [["Closed on", formatDate(batch.closed_at.slice(0, 10))] as [string, ReactNode]] : []),
   ];
+  const isActive = batch.status === "ACTIVE";
+  const closeBlocked = isActive && batch.can_close === false;
 
   return (
     <div>
@@ -55,6 +63,20 @@ export function BatchDetailPage() {
           <>
             <Button variant="outline" onClick={() => setEditOpen(true)}><Pencil aria-hidden="true" /> Edit</Button>
             <Button variant="outline" onClick={() => setDeleteOpen(true)}><Trash2 aria-hidden="true" /> Delete</Button>
+            {isActive && (
+              // Hidden for closed batches; disabled with the server's reason when it can't be closed yet.
+              <span title={closeBlocked ? batch.close_blocked_reason ?? "This batch can't be closed yet." : undefined}>
+                <Button
+                  variant="destructive"
+                  onClick={() => setCloseOpen(true)}
+                  disabled={closeBlocked}
+                  aria-describedby={closeBlocked ? "close-blocked-reason" : undefined}
+                  data-testid="close-batch"
+                >
+                  <Lock aria-hidden="true" /> Close batch
+                </Button>
+              </span>
+            )}
           </>
         }
       />
@@ -69,10 +91,18 @@ export function BatchDetailPage() {
             ))}
           </dl>
         </CardContent>
+        {closeBlocked && (
+          <p id="close-blocked-reason" className="border-t px-6 py-3 text-sm text-muted-foreground" data-testid="close-blocked-reason">
+            {batch.close_blocked_reason ?? "This batch can't be closed yet."}
+          </p>
+        )}
       </Card>
+
+      {batch.status === "CLOSED" && <EligibilityPanel key={`eligibility-${batch.id}`} batchId={batch.id} />}
 
       <StudentCsvUploader key={String(batch.id)} batch={batch} />
 
+      {isActive && <CloseBatchDialog batch={batch} open={closeOpen} onOpenChange={setCloseOpen} />}
       <BatchCreatorModal open={editOpen} onOpenChange={setEditOpen} batch={batch} />
       {deleteOpen && (
         <ConfirmActionDialog

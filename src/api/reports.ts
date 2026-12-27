@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { api, ApiError, http } from "./client";
+import { api, ApiError } from "./client";
+import { getFile } from "@/lib/download";
 import type { Report, ReportFilters, ReportRow } from "@/types/reports";
 
 /**
@@ -62,19 +63,27 @@ export const useReport = (f: ReportFilters) =>
 export const EXPORT_NOT_CSV = "EXPORT_NOT_CSV";
 
 /**
- * Downloads the CSV as a raw file through the API client (sends the token, skips the { success, data } unwrap).
- * A JSON body instead of CSV is refused with a clear error, even when the status is 200.
+ * Downloads the CSV as a raw file through the API client (getFile: sends the token, skips the { success, data } unwrap,
+ * reads JSON error bodies). The file name comes from Content-Disposition when the server sends a readable one (null
+ * otherwise). A JSON body instead of CSV is refused with a clear error, even when the status is 200.
+ * Epic 5 (ELAM-439) moved this onto the shared getFile helper.
  */
-export async function exportReportCsv(f: ReportFilters): Promise<Blob> {
-  const res = await http.get<Blob>("/admin/reports/export.csv", { params: reportParams(f), responseType: "blob" });
-  const blob = res.data;
-  const type = String(res.headers?.["content-type"] ?? blob?.type ?? "").toLowerCase();
+export async function exportReportCsv(f: ReportFilters): Promise<{ blob: Blob; filename: string | null }> {
+  const { blob, filename, contentType } = await getFile("/admin/reports/export.csv", reportParams(f));
+  const type = contentType.toLowerCase();
   const head = blob instanceof Blob ? (await blob.slice(0, 64).text()).replace(/^\uFEFF/, "").trimStart() : "";
   if (!(blob instanceof Blob) || type.includes("json") || head.startsWith("{") || head.startsWith("[")) {
-    throw new ApiError(res.status, EXPORT_NOT_CSV, "The server didn't send a CSV file. Please try again; if it keeps happening, contact support.");
+    throw new ApiError(200, EXPORT_NOT_CSV, "The server didn't send a CSV file. Please try again; if it keeps happening, contact support.");
   }
-  return blob;
+  return { blob, filename };
 }
+
+/** Fallback download name: edunet-report-<yyyy-mm-dd>[-<program>][-<institution>].csv */
+export const fallbackReportName = (day: string, program?: string, institution?: string) =>
+  ["edunet-report", day, program ? slugify(program) : "", institution ? slugify(institution) : ""].filter(Boolean).join("-") + ".csv";
+
+/** A report percentage exactly as the server sent it (the mock already rounds to 1 decimal); missing → "—". */
+export const reportPct = (v: number | null | undefined) => (typeof v === "number" ? `${v}%` : "—");
 
 /** Lower-case, hyphens only, for file names: "Skills4Future — Foundation Course" → "skills4future-foundation-course". */
 export const slugify = (s: string) =>
