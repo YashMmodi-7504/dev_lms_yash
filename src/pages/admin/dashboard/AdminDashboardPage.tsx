@@ -93,11 +93,11 @@ export function AdminDashboardPage() {
                   <li key={String(b.id)} className="space-y-1 p-4" data-testid="recent-batch">
                     <div className="flex flex-wrap items-center gap-2">
                       <Link to={`/admin/batches/${b.id}`} className="font-mono font-medium text-primary underline-offset-4 hover:underline">{b.batch_code}</Link>
-                      <BatchStatusPill status={b.status} />
+                      <BatchStatusPill status={b.status} endDate={b.end_date} />
                     </div>
                     <div className="text-sm">{b.program_name}</div>
                     <div className="text-sm text-muted-foreground">{b.institution_name}</div>
-                    <div className="text-xs text-muted-foreground">{formatDate(b.start_date)} – {formatDate(b.end_date)} · {b.student_count ?? "—"} students</div>
+                    <div className="text-xs text-muted-foreground">{formatDate(b.start_date)} – {formatDate(b.end_date)} · {b.student_count ?? "—"} enrolled</div>
                   </li>
                 ))}
               </ul>
@@ -108,7 +108,7 @@ export function AdminDashboardPage() {
                       <TableHead>Batch</TableHead>
                       <TableHead>Program and institution</TableHead>
                       <TableHead>Dates</TableHead>
-                      <TableHead className="text-right">Students</TableHead>
+                      <TableHead className="text-right">Enrolled</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -116,7 +116,7 @@ export function AdminDashboardPage() {
                       <TableRow key={String(b.id)} data-testid="recent-batch-row">
                         <TableCell className="whitespace-nowrap">
                           <Link to={`/admin/batches/${b.id}`} className="font-mono font-medium text-primary underline-offset-4 hover:underline">{b.batch_code}</Link>
-                          <div className="mt-1"><BatchStatusPill status={b.status} /></div>
+                          <div className="mt-1"><BatchStatusPill status={b.status} endDate={b.end_date} /></div>
                         </TableCell>
                         <TableCell className="min-w-48"><div>{b.program_name}</div><div className="text-xs text-muted-foreground">{b.institution_name}</div></TableCell>
                         <TableCell className="whitespace-nowrap text-xs">{formatDate(b.start_date)} – {formatDate(b.end_date)}</TableCell>

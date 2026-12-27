@@ -35,7 +35,7 @@ const COLUMNS: { key: SortKey; label: string; numeric?: boolean }[] = [
   { key: "batch_code", label: "Batch" },
   { key: "program_name", label: "Program" },
   { key: "institution_name", label: "Institution" },
-  { key: "students", label: "Students", numeric: true },
+  { key: "students", label: "Enrolled", numeric: true }, // enrolments in this batch (a student in two batches counts in both)
   { key: "attendance_pct", label: "Attendance", numeric: true },
   { key: "completion_pct", label: "Completion", numeric: true },
   { key: "certification_pct", label: "Certification", numeric: true },
