@@ -5,7 +5,7 @@ The web frontend of the Edunet Unified LMS, a learning management system for Edu
 > **For the backend developer**
 > - Start with **[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md)**: every endpoint, request body, response shape and error code the frontend expects, plus open questions.
 > - Run the app with `VITE_USE_MOCKS=true` (the default in `.env.example`) to see every expected behaviour; see [Mock mode and demo data](#mock-mode-and-demo-data).
-> - The mock handlers in `src/mocks/` (`handlers.ts` for auth, `adminHandlers.ts` for Super Admin) are a working reference for each endpoint's rules.
+> - The mock handlers in `src/mocks/` (`handlers.ts` for auth, `adminHandlers.ts` for Super Admin, `certificatesHandlers.ts` for certification, …) are a working reference for each endpoint's rules.
 > - To point the app at the real backend, set `VITE_USE_MOCKS=false` and `VITE_API_BASE_URL` (e.g. `http://localhost:4000`) in `.env`, then restart `npm run dev`.
 
 ## Tech stack
@@ -68,7 +68,7 @@ Choose the matching role in **Sign in as**. With the right password but the wron
 |---|---|---|---|
 | Super Admin | `admin@edunet.org` | `Admin@123` | Opens `/admin`. Only this account can use the admin screens. |
 | Trainer | `trainer@edunet.org` | `Temp@123` | Ravi Trainer. First login: you must change the password at `/change-password` before anything else. Then opens `/trainer` (3 batches). |
-| Student | `student@edunet.org` | `Student@123` | Priya Student. Opens `/student` (3 batches in 2 programs). |
+| Student | `student@edunet.org` | `Student@123` | Priya Student. Opens `/student` (7 batches in 4 programs: 3 active, 4 closed — one closed batch per certificate status, see Certification below). |
 
 Five wrong passwords in a row lock an account until reload.
 
@@ -105,12 +105,12 @@ Defined in `src/mocks/adminHandlers.ts`.
 | Course **Digital Skills Starter** (published, Epic 3) | Open it as Priya on S4F-2026-003 | Every material case: YouTube video, a working PDF, a broken PDF, a plain link, a module with two materials (PDF + Vimeo), a module with no material |
 | Course **Course Under Review** (draft, Epic 3) | Open AICTE-2025-004 as Priya | Edge case "course unpublished after batch creation": the student sees "This course isn't published yet" |
 | Batch **S4F-2026-002** | Delete | Allowed (0 students) |
-| Batches **S4F-2026-001**, **S4F-2026-003**, **S4FA-2026-001**, **AICTE-2025-004**, **S4F-2025-007**, **FDP-2024-001** | Delete | Refused: they have students and records |
+| Batches **S4F-2026-001**, **S4F-2026-003**, **S4FA-2026-001**, **AICTE-2025-004**, **S4F-2025-007**, **S4F-2025-008**, **S4F-2025-009**, **FDP-2024-001** | Delete | Refused: they have students and records |
 | Batch **FDP-2024-001** | Edit | Its current picks show as "(archived)" program and institution, "(unpublished)" course and "(inactive)" trainer, and it still saves |
 
 Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive), plus the trainers in the user directory below.
 
-Every batch has a real list of enrolled students, and its student count is always the size of that list: S4F-2026-001 42, AICTE-2025-004 35, S4F-2025-007 30, FDP-2024-001 25, S4F-2026-002 0, S4F-2026-003 12, S4FA-2026-001 15. For Epic 3, **AICTE-2025-004 now belongs to Ravi Trainer and uses "Course Under Review"**, and the new batch **S4F-2026-003** (Skills4Future Foundation, GECN Nagpur, "Digital Skills Starter", Ravi) was added. For Epic 4, **S4FA-2026-001** (Skills4Future Advanced, GECN Nagpur, Ravi, 2 Nov 2026 – 31 Mar 2027; Priya + 14 batchmates) was added, and Skills4Future Foundation's **max team size changed from 4 to 3**.
+Every batch has a real list of enrolled students, and its student count is always the size of that list: S4F-2026-001 42, AICTE-2025-004 35, S4F-2025-007 30, FDP-2024-001 25, S4F-2026-002 0, S4F-2026-003 12, S4FA-2026-001 15, S4F-2025-008 15, S4F-2025-009 16. For Epic 3, **AICTE-2025-004 now belongs to Ravi Trainer and uses "Course Under Review"**, and the new batch **S4F-2026-003** (Skills4Future Foundation, GECN Nagpur, "Digital Skills Starter", Ravi) was added. For Epic 4, **S4FA-2026-001** (Skills4Future Advanced, GECN Nagpur, Ravi, 2 Nov 2026 – 31 Mar 2027; Priya + 14 batchmates) was added, and Skills4Future Foundation's **max team size changed from 4 to 3**. For Epic 5, two closed batches were added at KIT Kolhapur with Arjun Patel (Skills4Future Foundation): **S4F-2025-008** (1 Sep – 19 Dec 2025, certificate PDFs still generating) and **S4F-2025-009** (6 Oct 2025 – 30 Jan 2026, certificates issued), and **Priya was added to FDP-2024-001** in place of one seed student (so its count stays 25). Priya is in both new batches.
 
 ### User directory seed (`/admin/users`)
 
@@ -127,7 +127,7 @@ Every batch has a real list of enrolled students, and its student count is alway
 | **Meera Iyer** | Create a user with `meera.iyer@edunet.org` | "A user with this email already exists" on the email field |
 | **Ravi Trainer**, **Priya Student** (demo logins) | Deactivate, then log out and sign in as them | Login shows "This account has been deactivated" |
 
-**Browse by Program** (`/admin/users?view=browse`, ELAM-139): Programs › Institutions › Batches › roster, each level in the URL (`&program=1&institution=1&batch=101`). Try: *Skills4Future — Foundation Course* → Government College of Engineering, Nagpur (3 batches) and KIT's College of Engineering, Kolhapur (1); *Skills4Future — Advanced Course* and *Digital Literacy Drive 2025* have no batches ("No institutions in this program yet"); *Faculty Development Program 2024* is archived and marked. **Priya Student** is in S4F-2026-001, S4F-2026-003 and AICTE-2025-004, so she appears in each roster; Super Admins never appear. A name in a roster opens the same User Details, and deactivate / resend from the roster refresh it at once.
+**Browse by Program** (`/admin/users?view=browse`, ELAM-139): Programs › Institutions › Batches › roster, each level in the URL (`&program=1&institution=1&batch=101`). Try: *Skills4Future — Foundation Course* → Government College of Engineering, Nagpur (3 batches) and KIT's College of Engineering, Kolhapur (3, two added for Epic 5); *Skills4Future — Advanced Course* has S4FA-2026-001 (Epic 4) and *Digital Literacy Drive 2025* has no batches ("No institutions in this program yet"); *Faculty Development Program 2024* is archived and marked. **Priya Student** is in S4F-2026-001, S4F-2026-003, AICTE-2025-004, S4FA-2026-001 and (Epic 5) FDP-2024-001, S4F-2025-008 and S4F-2025-009, so she appears in each roster; Super Admins never appear. A name in a roster opens the same User Details, and deactivate / resend from the roster refresh it at once.
 
 New users start with invite **Pending** and switch to **Sent** about 4 seconds later (refresh the list to see it). An email containing `fail` or `invalid` gets **Failed**. Apart from the deactivation link above, **login data and directory data are separate in mock mode**: edits in the directory don't change the demo logins.
 
@@ -158,7 +158,7 @@ Defined in `src/mocks/learningHandlers.ts`, using the same programs, courses, ba
 | Who | Batches | What to try |
 |---|---|---|
 | **Ravi Trainer** | S4F-2026-001 (active, 8 attendance sessions, 8 questions), S4F-2026-003 (active, 4 attendance sessions, 6 questions), AICTE-2025-004 (closed, 5 sessions), S4FA-2026-001 (active, Epic 4 — no sessions or questions) | Dashboard cards 4 / 3 / 1 / 49 distinct students (S4FA-2026-001's 15 students are also in S4F-2026-001). Other trainers' batches (e.g. `/trainer/batches/103/attendance`) show "You don't have access to this batch"; `/trainer/batches/999/…` shows "Batch not found" |
-| **Priya Student** | S4F-2026-001 and S4F-2026-003 (Skills4Future Foundation), AICTE-2025-004 (AICTE Green Skills, closed), S4FA-2026-001 (Skills4Future Advanced, Epic 4) — dashboard cards 3 programs / 4 batches / 3 active / 1 closed | Course progress: 1 of 3 and 2 of 6 modules done. Attendance: 87.5% vs 75% (meets) on S4F-2026-001, 40% vs 70% (below, flagged) on AICTE-2025-004, 25% vs 75% (below, flagged) on S4F-2026-003 — so her test start there is refused (see Assessments below). "Not evaluated" is now only seen with a batch that has no sessions. `/student/batches/103/…` → no access |
+| **Priya Student** | S4F-2026-001 and S4F-2026-003 (Skills4Future Foundation), AICTE-2025-004 (AICTE Green Skills, closed), S4FA-2026-001 (Skills4Future Advanced, Epic 4); Epic 5 added the closed FDP-2024-001, S4F-2025-008 and S4F-2025-009 — dashboard cards 4 programs / 7 batches / 3 active / 4 closed | Course progress: 1 of 3 and 2 of 6 modules done. Attendance: 87.5% vs 75% (meets) on S4F-2026-001, 40% vs 70% (below, flagged) on AICTE-2025-004, 25% vs 75% (below, flagged) on S4F-2026-003 — so her test start there is refused (see Assessments below). "Not evaluated" is now only seen with a batch that has no sessions. `/student/batches/103/…` → no access |
 
 Attendance rules in the mock: a student with no records is **Not evaluated** (% shown as "—"); below the program's `min_attendance_pct` is **Below requirement** and `is_flagged`; otherwise **Meets requirement**. A second session on the same date returns 409 `DUPLICATE_SESSION` (try 10 Feb 2026 on S4F-2026-001). Closed batches are read-only (409 `BATCH_CLOSED`). Question POSTs with a missing field return 400 `VALIDATION_ERROR`. PDFs stored at `/files/…` are served as small real PDFs generated in the browser.
 
@@ -208,21 +208,22 @@ Defined in `src/mocks/reportsHandlers.ts`, built from the same seed as the other
 | Number | Mock value | Where else you see it |
 |---|---|---|
 | Total programs | 5 (active and archived) | Programs page, status "All" |
-| Total batches | 7 (S4FA-2026-001 added for Epic 4) | Batches page |
+| Total batches | 9 (S4FA-2026-001 added for Epic 4; S4F-2025-008 and S4F-2025-009 for Epic 5) | Batches page |
 | Total students | 49 distinct students | Users page with role Student |
 | Attendance per batch | the trainer attendance summary average (S4F-2026-001 → 77.9%); "—" when nobody has been marked | Trainer → Attendance summary |
 | Students per batch | the batch's student count | Batches page |
 | Failed invites | 7 | Users page, invite status Failed |
 
-**Placeholder data:** **course completion** and **certification rate** are made-up counts per batch (marked `PLACEHOLDER` in `reportsHandlers.ts`). Courses are finished and certificates issued in Epic 5; the real definitions are open questions for the backend (ELAM-178).
+**Completion and certification (Epic 5)** now come from the certificates mock (`certificatesHandlers.ts`), so they agree with the eligibility panel and the student certificates: **course completion** = students whose course is complete ÷ enrolled; **certification rate** = issued certificates ÷ evaluated students in closed batches ("—" for active batches; revoked and still-generating certificates don't count). With no filter: 9 batches, 49 students, attendance 79.3%, completion 68.9%, certification 40.5%. The real definitions are open questions for the backend (contract question 92). Percentages are shown exactly as sent.
 
-Try the filters: *Skills4Future — Foundation Course* → 4 batches; *Government College of Engineering, Nagpur* → 4; Foundation + *KIT's College of Engineering, Kolhapur* → 1; *Skills4Future — Advanced Course* + Kolhapur → "No data for this filter". The CSV export returns the same rows as the breakdown table.
+Try the filters: *Skills4Future — Foundation Course* → 6 batches; *Government College of Engineering, Nagpur* → 4; Foundation + *KIT's College of Engineering, Kolhapur* → 3; *Skills4Future — Advanced Course* + Kolhapur → "No data for this filter". **Export CSV** (Epic 5 check, ELAM-439) sends the applied filters and saves the file under the server's `Content-Disposition` name (mock: `edunet-report-<yyyy-mm-dd>[-<program>][-<institution code>].csv`); the CSV starts with the six metrics (same numbers as the cards), then the per-batch rows.
 
 | `localStorage.mockFail` value | Effect |
 |---|---|
 | `admin-reports` | `GET /admin/reports` → 500 (dashboard key numbers and the reports page show their error with Retry) |
 | `admin-export` | `GET /admin/reports/export.csv` → 500 (toast with Retry) |
 | `admin-export-json` | The export answers 200 with a JSON body instead of a CSV (the page refuses it with a clear message) |
+| `admin-export-no-filename` | The export has no `Content-Disposition`, so the page uses its fallback name |
 | `admin-recent-batches` | `GET /batches` → 500 (dashboard Recent batches; the Batches page uses the same endpoint, so it fails too) |
 | `browse-programs` | `GET /programs` → 500 (Users › Browse by Program shows "Couldn't load programs" with Retry; the Programs page fails too) |
 | `batch-roster` | `GET /batches/:id/roster` → 500 (the roster shows its error with Retry) |
@@ -248,6 +249,41 @@ Uploads: .pdf, .ppt, .ipynb, .py, .zip up to 20 MB, or a `https://github.com/<ow
 | `project-submit` | `POST /teams/:id/submit` and `POST /batches/:id/project/submit` |
 | `project-submissions` | `GET /batches/:id/project-submissions` and `GET /project-submissions/:id` |
 | `project-review` | `POST /project-submissions/:id/review` |
+
+### Certification mock data (Epic 5: ELAM-29, 31, 402)
+
+Defined in `src/mocks/certificatesHandlers.ts`. It stands in for the backend: eligibility is worked out **only in the mock**, from the same attendance, closed-test scores, course progress and project reviews as the other screens and the program's minimum attendance, pass mark and project rule. Batches that closed before Epic 5 use fixed per-student records where data is missing. State is in memory: a reload reopens a batch you closed.
+
+**Super Admin — close a batch:** open **S4F-2026-003** (`/admin/batches/106`) → **Close batch** → confirm. The panel says "Eligibility check in progress" for about 3 seconds (the page checks every 5 s), then shows 12 evaluated · 3 eligible · 9 not eligible; Priya has two reasons (attendance 25% / 75% and course 33.3% / 100%). Every closed batch shows its eligibility panel (e.g. AICTE-2025-004 `/admin/batches/102`). A batch that hasn't started yet (create one with a future start date) shows **Close batch** disabled with the reason.
+
+**Priya — Certificates on the dashboard** (one closed batch per status):
+
+| Batch | Certificate | What you see |
+|---|---|---|
+| S4F-2026-001, S4F-2026-003, S4FA-2026-001 (active) | `null` | "Available after the batch is closed" |
+| AICTE-2025-004 | NOT_ELIGIBLE | The two reasons from the server: "Attendance 40% — minimum 70%", "Course not completed" |
+| S4F-2025-008 | ELIGIBLE | "You're eligible — your certificate is being generated" |
+| S4F-2025-009 | ISSUED · ID **`q8Zt3VnK7LmP2xR9wBc4Hs6J`** | Details, Copy ID, **Preview** (the real PDF; on phones "Open in new tab") and **Download** (`Edunet-Certificate-S4F-2025-009-q8Zt3VnK7LmP2xR9wBc4Hs6J.pdf`) |
+| FDP-2024-001 | REVOKED · ID `R3vK9mT2pX7bN4qL8sW1yZ6d` | "This certificate has been revoked", no buttons |
+
+The PDF is generated in the browser by the mock with `pdf-lib` and `qrcode` (dev dependencies, loaded only by the mock, so they're not in the app's own code). Its QR code opens `<site>/verify/<certificate ID>`.
+
+**Public verification** (`/verify/:certificateUid`, no sign-in; `/verify` lets you type an ID):
+
+| ID | Result |
+|---|---|
+| `q8Zt3VnK7LmP2xR9wBc4Hs6J` | **Verified certificate**: Priya Student, Skills4Future — Foundation Course, issued 13 Feb 2026 |
+| `R3vK9mT2pX7bN4qL8sW1yZ6d` (revoked) | "This certificate cannot be verified" (server answers `REVOKED`) |
+| any other valid-looking ID, e.g. `nope-123` | "No certificate found for this ID" (404); `test-not-found-200` gives the same via `200 { status: "NOT_FOUND" }` |
+| `test-server-error` | "We couldn't check this right now" with Retry (500) |
+| `bad id!!`, more than 128 characters | "Invalid certificate link", no request |
+
+| `localStorage.mockFail` value | Endpoint |
+|---|---|
+| `close-batch` | `POST /admin/batches/:id/close` |
+| `eligibility` | `GET /admin/batches/:id/eligibility` |
+| `certificate-pdf` | `GET /student/batches/:id/certificate` |
+| `verify` | `GET /public/verify/:uid` (any ID) |
 
 ## Jira ticket status
 
@@ -288,26 +324,33 @@ All rows: frontend built against the mock API. They still need checking against 
 | ELAM-333 Project Submission | ELAM-334–341 | Submission section: not registered → "Choose solo or create a team first"; members see it without controls; `ProjectUploadBox` — file (.pdf/.ppt/.ipynb/.py/.zip ≤ 20 MB, drag and drop, name, size, progress, Remove / Replace) or a GitHub link; current submission (download with the login token, date, who, status, feedback and score), earlier versions; countdown; resubmit only on Needs changes before the deadline with a confirm; controls hidden with the server's reason | `src/components/projects/ProjectUploadBox.tsx`, `src/components/projects/shared.tsx`, `src/api/projects.ts` | Frontend done (mock API); ELAM-340 in progress (waiting for ELAM-87) |
 | ELAM-351 Trainer Project Review | ELAM-352–360 | `/trainer/batches/:id/projects` ("Project reviews"): list of team and solo submissions with status chips and counts, search, empty / loading / error states; details (drawer on desktop, full screen on phones) with members, versions, file download / PDF in a new tab / GitHub link, latest review and earlier versions; review form (score 0–100 with decimals or the server's limits, outcome, feedback required for Needs changes) with a confirm ("Approving locks the project; the student can't resubmit"); list and details update at once; Approved read-only; "Resubmitted — needs review" | `src/pages/trainer/ProjectReviewPage.tsx` | Frontend done (mock API); ELAM-359 in progress (waiting for ELAM-342). ELAM-351 is unassigned in Jira; ELAM-361 (Faiz) not built |
 
+| **Epic 5 (ELAM-5)** | | | | |
+| ELAM-29 T48 Batch Closure & Eligibility | ELAM-80, 81, 377–382 | `/admin/batches/:id`: **Close batch** (Super Admin, active batches only; disabled with the server's reason when it can't be closed) with a confirm (batch, program, institution, students; "Closing this batch is permanent…"; Cancel sends nothing; one request); "Closed" only after the server confirms; eligibility panel on closed batches — counts from the server's summary, All / Eligible / Not eligible chips, search, table (cards on phones) with every reason and a "62% / 75%" chip; "Eligibility check in progress" while PENDING (checks every 5 s, no partial rows); loading, empty, error + Retry, no access | `src/components/certification/CloseBatchDialog.tsx`, `src/components/certification/EligibilityPanel.tsx`, `src/pages/admin/batches/BatchDetailPage.tsx` | Frontend done (mock API); ELAM-380 in progress (waiting for ELAM-28) |
+| ELAM-31 T50 Student Certificates | ELAM-84, 85, 389–394 | Certificates section on the student dashboard, batch by batch, from each enrollment's `certificate`: not closed / not eligible (the server's reasons) / eligible / issued (details, Copy ID, Preview of the server's PDF, Download with the `Content-Disposition` name, reused after Preview) / revoked; phones get "Open in new tab"; loading, empty, error + Retry, plain download errors | `src/components/certification/StudentCertificates.tsx`, `src/pages/student/StudentDashboardPage.tsx` | Frontend done (mock API); ELAM-392 in progress (waiting for ELAM-30) |
+| ELAM-402 T52 Public Verification | ELAM-403–410 | `/verify/:certificateUid` outside the sign-in guards, with its own client (no token, no sign-in redirect): ID shape check without a request, one request per ID, Verified (name, program, issue date, ID) / not found (404 or 200) / any other status "cannot be verified" / server error with Retry; `/verify` ID box; `noindex`; works signed in or out | `src/pages/public/PublicVerifyPage.tsx`, `src/api/publicClient.ts` | Frontend done (mock API); ELAM-408 in progress (waiting for ELAM-88) |
+| ELAM-420 T54 Admin Analytics Dashboard | ELAM-421–430 | Checked the existing `/admin/reports` (ELAM-179): six metrics, filters alone / together / cleared, URL, states, 1280 / 375. Fixed: percentages are now shown exactly as sent | `src/pages/admin/reports/AdminReportsPage.tsx`, `src/components/admin/ReportCards.tsx` | Frontend done (mock API); ELAM-428 in progress (waiting for ELAM-411) |
+| ELAM-439 T56 CSV Export | ELAM-440–445 | Export CSV uses the shared `getFile` + `saveBlob`: applied filters, the `Content-Disposition` name (fallback `edunet-report-<date>[-program][-institution].csv`), one request, spinner, success toast, error toast with Retry | `src/api/reports.ts`, `src/lib/download.ts` | Frontend done (mock API); ELAM-442 in progress (waiting for ELAM-431) |
+
 **Jira mix-up (ELAM-192 / ELAM-194):** the ticket titled "Build Test Creation and Scheduling UI" (ELAM-192) has the backend attempt-lifecycle description and subtasks 261–269, and "Build Student Test Taking UI" (ELAM-194) has the Epic 4 capstone project-config API (275–279). The screens were built to the ticket titles, using the API specs from ELAM-191, 192 and 193.
 
 **Renumbering note:** the Jira tickets were renumbered on 21 Dec 2026. Old ELAM-33 → ELAM-100, ELAM-36 → ELAM-101, ELAM-38 → ELAM-102 (forgot) and ELAM-103 (reset). Numbers ELAM-40 to ELAM-50 now belong to different (backend) subtasks, so don't read old references to them as these screens.
 
 ## Routes
 
-From `src/routes/router.tsx`. Unbuilt screens show a friendly "Coming soon" card.
+From `src/routes/router.tsx`. Every route below is built; `PlaceholderPage` ("Coming soon") stays available for future screens.
 
 | Route | Who | State |
 |---|---|---|
 | `/` | Everyone | Built (public home page) |
 | `/login`, `/forgot-password` | Logged out (logged-in users go to their dashboard) | Built |
 | `/reset-password` | Everyone | Built |
-| `/verify/:certificateUid` | Everyone | Coming soon |
+| `/verify/:certificateUid`, `/verify` | Everyone (signed in or out) | Built (public certificate verification; `/verify` asks for an ID) |
 | `/change-password` | Logged in | Built |
 | `/admin` | Super Admin | Built (dashboard) |
 | `/admin/programs` | Super Admin | Built |
 | `/admin/institutions` | Super Admin | Built |
 | `/admin/courses`, `/admin/courses/:id` | Super Admin | Built |
-| `/admin/batches`, `/admin/batches/:id` | Super Admin | Built (the detail page includes student CSV import) |
+| `/admin/batches`, `/admin/batches/:id` | Super Admin | Built (the detail page includes student CSV import, Close batch and, once closed, certificate eligibility) |
 | `/admin/users` | Super Admin | Built (All Users: `?q=&role=&is_active=&is_locked=&email_status=&page=&limit=&user=`; Browse by Program: `?view=browse&program=&institution=&batch=&user=`) |
 | `/admin/reports` | Super Admin | Built (`?program_id=&institution_id=`; Export CSV) |
 | `/trainer` | Trainer | Built (dashboard) |
@@ -320,7 +363,7 @@ From `src/routes/router.tsx`. Unbuilt screens show a friendly "Coming soon" card
 | `/trainer/batches/:id/project` | Trainer | Built (Project setup) |
 | `/trainer/batches/:id/projects` | Trainer | Built (Project reviews: list + details drawer) |
 | `/trainer/project`, `/trainer/projects` | Trainer | Menu entries "Project setup" / "Project reviews": open the first active batch |
-| `/student` | Student | Built (dashboard) |
+| `/student` | Student | Built (dashboard, including Certificates) |
 | `/student/batches/:id/learn` (`?module=`) | Student | Built |
 | `/student/batches/:id/attendance` | Student | Built |
 | `/student/tests` | Student | Built ("My tests") |
@@ -469,10 +512,20 @@ This is a summary. **The full contract is in [`docs/API_CONTRACT.md`](docs/API_C
 5. The review endpoints (all assumed), the score range and decimals, whether feedback is required, and the stale-review check (`version` → `NOT_LATEST_VERSION`).
 6. Every Epic 4 error code name and status.
 
+**Questions from Epic 5** (endpoints and shapes in the contract, §2.15; questions 85–94 in §8):
+
+1. The close-batch path and response; is eligibility checked asynchronously (`PENDING`) or at once? When can't a batch be closed, and will batches carry `can_close`?
+2. The eligibility results path and shape, and the reason format (`code`, `message`, `required`, `actual`).
+3. Where the student gets each batch's certificate status (a field on the enrollments, or a separate endpoint)?
+4. The error codes for not issued / revoked on `GET /api/student/batches/:id/certificate`.
+5. Verify not found: 404 or `200 { status: "NOT_FOUND" }`? What does a revoked ID return?
+6. Query names for `/api/admin/reports` and `export.csv`, and how completion and certification rate are defined.
+7. **CORS: please send `Access-Control-Expose-Headers: Content-Disposition`** on PDF and CSV responses.
+8. The PDF and CSV file name formats.
+
 ## Not in scope right now
 
-- **Certificates** (Epic 5): a later ticket. `/verify/:certificateUid` shows "Coming soon"; certificate statuses on the student dashboard are placeholders.
-- **ELAM-361** (Epic 4, Faiz): not built here.
+- **ELAM-351** (Epic 4) is unassigned in Jira; **ELAM-361** (Epic 4) is Faiz's and is not built here.
 - **ELAM-198** (Epic 3): not built in this round.
 
 ## Team
