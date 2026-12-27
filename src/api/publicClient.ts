@@ -1,6 +1,7 @@
 import axios, { AxiosError } from "axios";
 import type { ApiErrorEnvelope } from "@/types/api";
 import { ApiError } from "./client";
+import { env } from "@/config/env";
 
 /**
  * ELAM-402 — a separate, plain client for public pages (certificate verification).
@@ -8,7 +9,7 @@ import { ApiError } from "./client";
  * the "signed out" redirect. Errors are the same ApiError as everywhere else.
  */
 export const publicHttp = axios.create({
-  baseURL: `${import.meta.env.VITE_API_BASE_URL ?? ""}/api`,
+  baseURL: env.apiBaseUrl,
   timeout: 20_000,
 });
 

@@ -2,6 +2,7 @@ import axios, { AxiosError } from "axios";
 import type { ApiErrorEnvelope, ApiSuccessEnvelope } from "@/types/api";
 import { ErrorCode } from "./errorCodes";
 import { tokenStorage } from "@/auth/storage";
+import { env } from "@/config/env";
 
 /** Error thrown by every API call. Components switch on `code`, never on message text. */
 export class ApiError extends Error {
@@ -24,7 +25,7 @@ export const AUTH_EVENT_UNAUTHORIZED = "unauthorized";
 export const AUTH_EVENT_FORCE_PASSWORD_CHANGE = "force-password-change";
 
 export const http = axios.create({
-  baseURL: `${import.meta.env.VITE_API_BASE_URL ?? ""}/api`,
+  baseURL: env.apiBaseUrl,
   timeout: 30_000,
 });
 
