@@ -5,7 +5,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AlertCircle, Lock, UserX } from "lucide-react";
 import { useAuth } from "@/auth/useAuth";
-import { ROLE_HOME, ROLE_LABEL } from "@/auth/roles";
+import { ROLE_LABEL } from "@/auth/roles";
+import { afterLoginPath } from "@/auth/returnTo";
 import { ApiError } from "@/api/client";
 import { ErrorCode } from "@/api/errorCodes";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -36,7 +37,8 @@ type Banner = { kind: "locked" } | { kind: "inactive" } | { kind: "role" } | { k
  * A role that doesn't match the account gets AUTH_ROLE_MISMATCH (assumed code).
  * Stores the JWT and user via AuthContext, then sends each role to its home — using the role the
  * server returns, never the one picked:
- * SUPER_ADMIN → /admin, TRAINER → /trainer, STUDENT → /student (auth/roles.ts).
+ * SUPER_ADMIN → /admin, TRAINER → /trainer, STUDENT → /student (auth/roles.ts) — or back to the page the user
+ * had opened, when it's an internal path in their own area (auth/returnTo.ts).
  * Also shows the lockout banner for 423 AUTH_ACCOUNT_LOCKED (ELAM-6).
  */
 export function LoginPage() {
@@ -56,10 +58,8 @@ export function LoginPage() {
     if (!isRole(role)) return; // the schema already rejected this
     try {
       const user = await login({ role, email, password });
-      if (user.is_first_login) return navigate("/change-password", { replace: true });
-      const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname;
-      const home = ROLE_HOME[user.role];
-      navigate(from && from.startsWith(home) ? from : home, { replace: true });
+      // Same target as GuestOnly (which usually gets there first): the opened page if it's in the user's area, else home.
+      navigate(afterLoginPath(user, location), { replace: true });
     } catch (e) {
       const err = e as ApiError;
       if (err.code === ErrorCode.AUTH_ACCOUNT_LOCKED || err.status === 423) setBanner({ kind: "locked" });

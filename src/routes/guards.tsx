@@ -1,6 +1,6 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/auth/useAuth";
-import { dashboardPath } from "@/auth/roles";
+import { afterLoginPath } from "@/auth/returnTo";
 import type { Role } from "@/types/auth";
 
 /** Must be logged in. Remembers where the user was going. */
@@ -25,9 +25,13 @@ export function RequireRole({ roles }: { roles: Role[] }) {
   return <Outlet />;
 }
 
-/** Login / forgot-password pages: send logged-in users to their dashboard. */
+/**
+ * Login / forgot-password pages: send logged-in users on. Right after sign-in this guard re-renders first, so it
+ * also honours the page the user had opened (RequireAuth's `from` or `?next=`), when that page is in their own area.
+ */
 export function GuestOnly() {
   const { user } = useAuth();
-  if (user) return <Navigate to={dashboardPath(user)} replace />;
+  const location = useLocation();
+  if (user) return <Navigate to={afterLoginPath(user, location)} replace />;
   return <Outlet />;
 }
