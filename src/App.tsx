@@ -4,6 +4,7 @@ import { Toaster } from "sonner";
 import { AuthProvider } from "@/auth/AuthContext";
 import { ApiError } from "@/api/client";
 import { router } from "@/routes/router";
+import { DemoModeBadge } from "@/components/layout/DemoModeBadge";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,6 +23,7 @@ export default function App() {
       <AuthProvider>
         <RouterProvider router={router} />
         <Toaster richColors position="top-right" />
+        <DemoModeBadge />
       </AuthProvider>
     </QueryClientProvider>
   );

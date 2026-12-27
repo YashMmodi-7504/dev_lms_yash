@@ -4,6 +4,7 @@ import { attendanceOf, courseProgressOf, hasSessions } from "./learningHandlers"
 import { closedTestBest } from "./testsHandlers";
 import { projectOutcome } from "./projectsHandlers";
 import { certificateHooks, mockFailing } from "./sharedState";
+import { env } from "@/config/env";
 
 /**
  * In-browser fake API for Epic 5 (ELAM-5) certification. Frontend testing only — NOT backend code. Every endpoint and
@@ -217,7 +218,7 @@ async function certificatePdf(b: SeedBatch, studentId: number, uid: string, issu
   center(`Batch ${b.batch_code}`, 285, 13);
   page.drawText(`Issued on ${longDate(issuedAt)}`, { x: 70, y: 120, size: 12, font: regular, color: grey });
   page.drawText(`Certificate ID: ${uid}`, { x: 70, y: 100, size: 12, font: bold, color: grey });
-  const url = `${location.origin}/verify/${uid}`;
+  const url = `${env.publicAppUrl}/verify/${uid}`; // VITE_PUBLIC_APP_URL, or the current origin (Vercel previews)
   page.drawText(`Verify at ${url}`, { x: 70, y: 80, size: 9, font: regular, color: grey });
   const png = await QR.toDataURL(url, { margin: 1, width: 240 });
   const img = await doc.embedPng(png);

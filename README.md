@@ -4,7 +4,7 @@ The web frontend of the Edunet Unified LMS, a learning management system for Edu
 
 > **For the backend developer**
 > - Start with **[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md)**: every endpoint, request body, response shape and error code the frontend expects, plus open questions.
-> - Run the app with `VITE_USE_MOCKS=true` (the default in `.env.example`) to see every expected behaviour; see [Mock mode and demo data](#mock-mode-and-demo-data).
+> - Run the app with `VITE_USE_MOCKS=true` (set it in your `.env`; `.env.example` ships with `false`) to see every expected behaviour; see [Mock mode and demo data](#mock-mode-and-demo-data).
 > - The mock handlers in `src/mocks/` (`handlers.ts` for auth, `adminHandlers.ts` for Super Admin, `certificatesHandlers.ts` for certification, …) are a working reference for each endpoint's rules.
 > - To point the app at the real backend, set `VITE_USE_MOCKS=false` and `VITE_API_BASE_URL` (e.g. `http://localhost:4000`) in `.env`, then restart `npm run dev`.
 
@@ -28,11 +28,12 @@ The web frontend of the Edunet Unified LMS, a learning management system for Edu
 
 ## Getting started
 
-**Prerequisites:** Node.js and npm. `package.json` doesn't pin a Node version. Use Node 20 or newer, which Vite 6 supports.
+**Prerequisites:** Node.js 20–24 and npm (`package.json` → `"engines": { "node": ">=20 <25" }`; development uses Node 24).
 
 ```bash
-npm install
+npm ci                      # installs exactly what package-lock.json lists
 cp .env.example .env        # Windows PowerShell: Copy-Item .env.example .env
+# for demo data without a backend, set VITE_USE_MOCKS=true in .env
 npm run dev                 # http://localhost:5173
 ```
 
@@ -40,7 +41,8 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm run build` | Type-checks the project, then builds to `dist/` |
+| `npm run build` | Checks import letter case (`npm run check:case`), type-checks, then builds to `dist/`. Any error fails the build (also on Vercel) |
+| `npm run check:case` | Fails if an import's letter case doesn't match the file on disk (Windows ignores case; Vercel's Linux build doesn't) |
 | `npm run preview` | Serves the built `dist/` locally |
 | `npm run typecheck` | Type-checks every project (`tsc -b`) |
 | `npx tsc -p tsconfig.app.json --noEmit` | Type-checks only the app code in `src/`. The root `tsconfig.json` has no files of its own, so a bare `npx tsc` checks nothing. |
@@ -51,10 +53,24 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 
 | Variable | Example | Meaning |
 |---|---|---|
-| `VITE_API_BASE_URL` | `http://localhost:4000` | Backend address. The client adds `/api`, so calls go to `http://localhost:4000/api/...`. |
-| `VITE_USE_MOCKS` | `true` | `true` runs the whole app against the in-browser fake API in `src/mocks/`, so no backend is needed. Any other value sends requests to `VITE_API_BASE_URL`. |
+| `VITE_API_BASE_URL` | `http://localhost:4000` or `https://api.example.com/api` | Backend address, with or without `/api` (added when missing), so calls go to `…/api/...`. Required when mocks are off — otherwise the app shows "API URL not configured". |
+| `VITE_USE_MOCKS` | `true` | `true` runs the whole app against the in-browser fake API in `src/mocks/` (no backend needed) and shows a small "Demo mode — sample data" badge (not on `/verify`). Any other value sends requests to `VITE_API_BASE_URL`. |
+| `VITE_PUBLIC_APP_URL` | `https://your-app.vercel.app` | Optional. This frontend's public address, for certificate QR codes / verify links. Defaults to the address the app is opened on. |
 
-If the fake API fails to start, the app logs the error to the console and still renders.
+All three are read only in `src/config/env.ts`. Vite bakes them in at build time: restart `npm run dev` or rebuild after a change. If the fake API fails to start, the app logs the error to the console and still renders.
+
+## Deploy (Vercel)
+
+The repo is ready for Vercel: connect it in the Vercel dashboard (**Import → Framework Vite → Root `.`**), set the
+environment variables for Production and Preview, and deploy. `vercel.json` holds the build settings, the catch-all
+rewrite (deep links such as `/verify/<id>` and page refreshes work), cache headers and security headers.
+
+- **Demo mode:** `VITE_USE_MOCKS=true`, no API URL needed.
+- **Real backend:** `VITE_USE_MOCKS=false` + `VITE_API_BASE_URL=https://api.<backend-domain>/api` (+ `VITE_PUBLIC_APP_URL`), then **redeploy** — env vars are baked in at build time.
+- The backend must allow CORS from the Vercel domains and expose `Content-Disposition`.
+
+Full steps, the env var table, backend requirements, the optional `/api` proxy and a post-deploy checklist:
+**[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)**.
 
 ## Mock mode and demo data
 
@@ -340,7 +356,7 @@ All rows: frontend built against the mock API. They still need checking against 
 
 ## Routes
 
-From `src/routes/router.tsx`. Every route below is built; `PlaceholderPage` ("Coming soon") stays available for future screens.
+From `src/routes/router.tsx`. Every route below is built; `PlaceholderPage` ("Coming soon") stays available for future screens. Role pages and the public verify page load on demand (`React.lazy`, see `src/lib/lazyPage.tsx`); any unknown path shows the in-app **Page not found**. Known gap (since Epic 1): after a logged-out deep link and sign-in, you land on your dashboard rather than the original page, because `GuestOnly` on `/login` redirects first.
 
 | Route | Who | State |
 |---|---|---|
@@ -410,7 +426,7 @@ src/
 - A 401 from the API logs the user out. A `FORCE_PASSWORD_CHANGE` error sends them to change the password.
 
 **API client** (`src/api/client.ts`)
-- One Axios instance with base URL `VITE_API_BASE_URL` + `/api` that adds `Authorization: Bearer <token>`.
+- One Axios instance with base URL from `src/config/env.ts` (`VITE_API_BASE_URL`, ending in `/api`) that adds `Authorization: Bearer <token>`.
 - Successful responses are unwrapped from `{ success: true, data }`. A raw body is accepted too.
 - Every failure becomes an `ApiError { status, code, message, details }`. Screens switch on `code` (from `src/api/errorCodes.ts`), never on the message text. No connection gives code `NETWORK_ERROR`.
 - Server data uses TanStack Query (`src/api/admin.ts`). Saves refresh the affected lists.
