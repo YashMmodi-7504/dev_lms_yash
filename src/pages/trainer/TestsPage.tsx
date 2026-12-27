@@ -21,6 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { BatchAccessState, ListSkeleton, SectionError } from "@/components/learning/shared";
 import { marksText, minutes, TestStateBadge, when } from "@/components/tests/shared";
 import { cn } from "@/lib/utils";
+import { formatDate } from "@/lib/catalog";
 import { TrainerBatchPicker, useTrainerBatch } from "./TrainerBatchPicker";
 
 /** "YYYY-MM-DDTHH:mm" in local time, for datetime-local inputs. */
@@ -34,7 +35,11 @@ const whole = (label: string, min: number, max?: number) => {
   return n;
 };
 
-const schema = z
+/** The batch's dates as instants: from its start day 00:00 IST to its end day 23:59:59 IST. */
+type BatchDates = { start_date: string; end_date: string };
+const batchBounds = (b: BatchDates) => ({ from: Date.parse(`${b.start_date}T00:00:00+05:30`), to: Date.parse(`${b.end_date}T23:59:59+05:30`) });
+
+const makeSchema = (batch?: BatchDates) => z
   .object({
     title: z.string().trim().min(1, "Enter a title").max(150, "Keep the title under 150 characters"),
     duration_minutes: whole("the duration", 5, 300),
@@ -49,9 +54,15 @@ const schema = z
     // A minute of slack, so a time picked "now" isn't refused while the form is being filled in.
     if (Number.isFinite(opens) && opens < Date.now() - 60_000) ctx.addIssue({ code: "custom", path: ["open_at"], message: "The opening time can't be in the past" });
     if (Number.isFinite(opens) && Number.isFinite(closes) && closes <= opens) ctx.addIssue({ code: "custom", path: ["close_at"], message: "The closing time must be after the opening time" });
+    // The window must sit inside the batch's dates (the server checks this too — assumed rule, see API_CONTRACT).
+    if (batch) {
+      const { from, to } = batchBounds(batch);
+      if (Number.isFinite(opens) && opens < from) ctx.addIssue({ code: "custom", path: ["open_at"], message: `The test can't open before the batch starts (${formatDate(batch.start_date)})` });
+      if (Number.isFinite(closes) && closes > to) ctx.addIssue({ code: "custom", path: ["close_at"], message: `The test must close by the end of the batch (${formatDate(batch.end_date)})` });
+    }
   });
-type FormIn = z.input<typeof schema>;
-type Values = z.output<typeof schema>;
+type FormIn = z.input<ReturnType<typeof makeSchema>>;
+type Values = z.output<ReturnType<typeof makeSchema>>;
 type FieldName = keyof FormIn;
 
 const EMPTY: FormIn = { title: "", duration_minutes: 30, total_marks: "", open_at: "", close_at: "" };
@@ -164,7 +175,7 @@ export function TestsPage() {
         )}
       </Card>
 
-      <CreateTestDialog batchId={id} open={creating} onClose={() => setCreating(false)} bank={bank.data} bankLoading={bank.isLoading} bankError={bank.isError ? bank.error : null} onRetryBank={() => bank.refetch()} />
+      <CreateTestDialog batchId={id} batch={batch} open={creating} onClose={() => setCreating(false)} bank={bank.data} bankLoading={bank.isLoading} bankError={bank.isError ? bank.error : null} onRetryBank={() => bank.refetch()} />
     </div>
   );
 }
@@ -174,9 +185,9 @@ type StepProblem = { step: number; title: string; message: string; addQuestions?
 
 /** ELAM-312–316: settings → question selection → schedule and review, then POST /api/batches/:id/tests. */
 function CreateTestDialog({
-  batchId, open, onClose, bank, bankLoading, bankError, onRetryBank,
+  batchId, batch, open, onClose, bank, bankLoading, bankError, onRetryBank,
 }: {
-  batchId: string; open: boolean; onClose: () => void; bank: Question[] | undefined; bankLoading: boolean; bankError: unknown; onRetryBank: () => void;
+  batchId: string; batch?: BatchDates; open: boolean; onClose: () => void; bank: Question[] | undefined; bankLoading: boolean; bankError: unknown; onRetryBank: () => void;
 }) {
   const create = useCreateTest(batchId);
   const inFlight = useRef(false);
@@ -185,6 +196,7 @@ function CreateTestDialog({
   const [search, setSearch] = useState("");
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [problem, setProblem] = useState<StepProblem | null>(null);
+  const schema = useMemo(() => makeSchema(batch), [batch]);
   const { register, handleSubmit, reset, trigger, control, setError, formState: { errors } } = useForm<FormIn, unknown, Values>({ resolver: zodResolver(schema), defaultValues: EMPTY });
 
   const questions = useMemo(() => bank ?? [], [bank]);
@@ -380,6 +392,11 @@ function CreateTestDialog({
 
             {/* Step 3 — ELAM-314 scheduling and review (no publish control) */}
             <fieldset disabled={create.isPending} className={cn("space-y-3 pb-2", step !== 2 && "hidden")}>
+              {batch && (
+                <p className="text-sm text-muted-foreground" data-testid="batch-window">
+                  The test must open and close within the batch: {formatDate(batch.start_date)} – {formatDate(batch.end_date)}.
+                </p>
+              )}
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField id="t-open" label="Open at" error={errors.open_at?.message}>
                   <Input id="t-open" type="datetime-local" min={nowMin} aria-invalid={!!errors.open_at} {...register("open_at")} />
