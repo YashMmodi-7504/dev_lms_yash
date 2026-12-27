@@ -88,7 +88,11 @@ export interface ModuleInput {
   material_url?: string;
 }
 
-export type BatchStatus = "ACTIVE" | "CLOSED";
+/**
+ * The server's batch status. "ENDED" is not sent today (API_CONTRACT question): if the backend adds it, it is shown as
+ * "Ended — ready to close" instead of the browser's date hint, and the batch is otherwise treated like ACTIVE.
+ */
+export type BatchStatus = "ACTIVE" | "CLOSED" | "ENDED";
 
 export interface Batch {
   id: EntityId;
@@ -111,6 +115,9 @@ export interface Batch {
   close_blocked_reason?: string | null;
   /** Epic 5 (assumed): when the batch was closed (ISO). */
   closed_at?: string | null;
+  /** Assumed (BATCH_CLOSED rule): whether the batch may be edited / deleted. Missing → worked out from status (CLOSED → no). */
+  can_edit?: boolean;
+  can_delete?: boolean;
 }
 export type BatchInput = Pick<Batch, "program_id" | "institution_id" | "course_id" | "trainer_id" | "start_date" | "end_date">;
 

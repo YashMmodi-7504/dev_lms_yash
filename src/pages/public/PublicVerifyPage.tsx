@@ -67,7 +67,7 @@ export function PublicVerifyPage() {
         <dl className="grid gap-3 rounded-md border bg-background p-4 text-left text-sm text-foreground">
           <Row label="Student">{c.studentName}</Row>
           <Row label="Program">{c.programName}</Row>
-          <Row label="Issued on">{c.issuedAt ? formatDate(c.issuedAt.slice(0, 10)) : "—"}</Row>
+          <Row label="Issued on">{c.issuedAt ? formatDate(c.issuedAt) : "—"}</Row>
           <Row label="Certificate ID"><span className="break-all font-mono text-xs">{uid}</span></Row>
         </dl>
       </Result>
