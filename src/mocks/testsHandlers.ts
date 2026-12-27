@@ -208,6 +208,16 @@ function expireIfLate(a: MockAttempt, now = Date.now()) {
   if (a.status === "IN_PROGRESS" && now > a.deadline + GRACE_MS) { grade(a, "AUTO_SUBMITTED", a.deadline); persist(); }
 }
 
+/**
+ * Epic 5 (certificatesHandlers.ts): a student's best score over a batch's tests that have closed.
+ * `hasClosedTests` false means the batch has no closed test (nothing to check yet); best is null when none was attempted.
+ */
+export function closedTestBest(batchId: unknown, studentId: number) {
+  const closed = tests.filter((t) => same(t.batch_id, batchId) && t.closes_at < Date.now());
+  const scores = attempts.filter((a) => closed.some((t) => t.id === a.test_id) && a.student_id === studentId && typeof a.score_pct === "number").map((a) => a.score_pct as number);
+  return { hasClosedTests: closed.length > 0, best: scores.length ? Math.max(...scores) : null };
+}
+
 const attemptsOf = (t: MockTest, studentId: number) => {
   const list = attempts.filter((a) => a.test_id === t.id && a.student_id === studentId);
   list.forEach((a) => expireIfLate(a));

@@ -44,6 +44,10 @@ import { deactivatedEmails, mockFailing } from "./sharedState";
  * Every batch has a real enrolment set (see `enrolled`), and student_count is always that set's size.
  * Epic 3: Ravi Trainer (id 2) teaches S4F-2026-001, S4F-2026-003 and the closed AICTE-2025-004.
  * Priya Student (id 3) is enrolled in those same three batches (two programs). See learningHandlers.ts.
+ * Epic 5: Priya is also in the closed FDP-2024-001 (replacing student 123, so its count stays 25) and in two new closed
+ * batches at KIT, S4F-2025-008 (certificate PDFs generating) and S4F-2025-009 (certificates issued), both taught by
+ * Arjun Patel. That gives her one closed batch per certificate status (see certificatesHandlers.ts). Batches now carry
+ * can_close / close_blocked_reason / closed_at (assumed); POST /api/admin/batches/:id/close is in certificatesHandlers.ts.
  * Batch FDP-2024-001 uses an archived program and institution, an unpublished course and an inactive
  * trainer, so its edit form shows each current pick marked "(archived)", "(unpublished)" or "(inactive)".
  *
@@ -81,7 +85,7 @@ const ADMIN_NAME = "Asha Admin";
 type MockProgram = Omit<Program, "batch_count"> & { code_prefix: string };
 type MockInstitution = Omit<Institution, "batch_count">;
 type MockCourse = Omit<Course, "module_count"> & { modules: CourseModule[] };
-type MockBatch = Pick<Batch, "id" | "batch_code" | "program_id" | "institution_id" | "course_id" | "trainer_id" | "start_date" | "end_date" | "status" | "student_count"> & { certificates_generating: boolean };
+type MockBatch = Pick<Batch, "id" | "batch_code" | "program_id" | "institution_id" | "course_id" | "trainer_id" | "start_date" | "end_date" | "status" | "student_count"> & { certificates_generating: boolean; closed_at?: string | null };
 
 const active = { status: "ACTIVE" as const, archived_at: null, archived_by: null };
 const ALL_BRANCHES = ["Computer Science", "Information Technology", "Electronics & Communication", "Electrical", "Mechanical", "Civil", "Chemical", "AI & Data Science", "Biotechnology", "Diploma (any)"];
@@ -190,17 +194,20 @@ const users: MockUser[] = [
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 /**
  * Students enrolled in each batch (by batch id). student_count is always the size of this set.
- * Priya (3) is in 101, 106 and 102. Seed students overlap between batches.
+ * Priya (3) is in 101, 102, 106 and 107, and (Epic 5) the closed 105, 108 and 109. Seed students overlap between batches.
  */
 const enrolled = new Map<string, Set<number>>([
   ["101", new Set([3, ...range(100, 140)])], // 42
   ["102", new Set([3, ...range(114, 147)])], // 35
   ["103", new Set(range(118, 147))], // 30
-  ["105", new Set(range(123, 147))], // 25
+  ["105", new Set([3, ...range(124, 147)])], // 25 — Epic 5: Priya replaces student 123 (still in 102), so the count and the distinct total don't change
   ["104", new Set<number>()], // 0
   ["106", new Set([3, ...range(100, 110)])], // 12
   // Epic 4: the BOTH-mode batch (S4F Advanced). Priya plus 14 batchmates (4 of them still free to join a team).
   ["107", new Set([3, ...range(111, 124)])], // 15
+  // Epic 5: two past S4F batches at KIT, so Priya has one closed batch per certificate status.
+  ["108", new Set([3, ...range(125, 138)])], // 15 — certificate PDFs still generating (Priya: ELIGIBLE)
+  ["109", new Set([3, ...range(130, 144)])], // 16 — certificates issued (Priya: ISSUED)
 ]);
 const enrolledIn = (batchId: unknown) => {
   const key = String(batchId);
@@ -229,6 +236,9 @@ const batches: MockBatch[] = [
   { id: 106, batch_code: "S4F-2026-003", program_id: 1, institution_id: 1, course_id: 5, trainer_id: 2, start_date: "2026-09-07", end_date: "2027-01-29", status: "ACTIVE", student_count: 12, certificates_generating: false },
   // Epic 4: Ravi's batch on S4F Advanced (project mode BOTH, max team size 3), so a student can choose solo or a team.
   { id: 107, batch_code: "S4FA-2026-001", program_id: 2, institution_id: 1, course_id: 1, trainer_id: 2, start_date: "2026-11-02", end_date: "2027-03-31", status: "ACTIVE", student_count: 15, certificates_generating: false },
+  // Epic 5: past batches with Arjun Patel (inactive now) at KIT, for the certificate statuses (see certificatesHandlers.ts).
+  { id: 108, batch_code: "S4F-2025-008", program_id: 1, institution_id: 5, course_id: 1, trainer_id: 11, start_date: "2025-09-01", end_date: "2025-12-19", status: "CLOSED", student_count: 15, certificates_generating: true, closed_at: "2025-12-22T10:00:00.000Z" },
+  { id: 109, batch_code: "S4F-2025-009", program_id: 1, institution_id: 5, course_id: 1, trainer_id: 11, start_date: "2025-10-06", end_date: "2026-01-30", status: "CLOSED", student_count: 16, certificates_generating: false, closed_at: "2026-02-02T10:00:00.000Z" },
 ];
 // student_count is derived from the enrolment sets, never typed in by hand.
 for (const b of batches) b.student_count = enrolledIn(b.id).size;
@@ -274,7 +284,23 @@ const batchOut = (b: MockBatch): Batch => ({
   institution_id: b.institution_id, institution_name: byId(institutions, b.institution_id)?.name ?? "—",
   course_id: b.course_id, course_title: byId(courses, b.course_id)?.title ?? "—",
   trainer_id: b.trainer_id, trainer_name: isTrainer(b.trainer_id)?.full_name ?? "—",
+  ...closeFields(b),
 });
+
+/** Epic 5 (ELAM-29, assumed fields): the server says whether a batch can be closed now. Not started yet → can't. */
+export function closeFields(b: MockBatch) {
+  const started = b.start_date <= today();
+  return {
+    can_close: b.status === "ACTIVE" && started,
+    close_blocked_reason: b.status !== "ACTIVE" ? "This batch is already closed." : started ? null : "This batch hasn't started yet, so it can't be closed.",
+    closed_at: b.status === "CLOSED" ? b.closed_at ?? `${b.end_date}T18:00:00.000Z` : null,
+  };
+}
+function today() {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 
 /** ELAM-6 rules shared by programs and institutions. */
 function lifecycleHandlers<T extends { id: unknown; status: string; archived_at: string | null; archived_by: string | null }>(
