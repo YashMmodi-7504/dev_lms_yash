@@ -75,7 +75,24 @@ Full steps, the env var table, backend requirements, the optional `/api` proxy a
 
 ## Mock mode and demo data
 
-With `VITE_USE_MOCKS=true`, MSW answers every API call inside the browser. **All data lives in memory and resets when you reload the page.**
+With `VITE_USE_MOCKS=true`, MSW answers every API call inside the browser. **Most data lives in memory and resets when you reload the page.** Tests and attempts, projects, and batch closures are kept in `sessionStorage` for the tab (see the sections below), so a reload keeps them.
+
+A small **"Demo mode — sample data"** label shows in demo mode. On phones it sits below the page content; on wider screens it is a small pill at the bottom left. Its × hides it for the rest of the tab session (`sessionStorage` `edunet.demoBadgeDismissed`). It isn't shown on `/verify`.
+
+### Demo testing fixes (`v0.8.2-demo-fixes`)
+
+| Change | What to try |
+|---|---|
+| **S4F-2026-001 is a current batch**: 12 Oct 2026 – 30 Apr 2027 (was 12 Jan – 30 Apr 2026). Its sessions, tests and project deadline moved with it | Batches page; trainer attendance (8 weekly sessions, 13 Oct – 1 Dec 2026) |
+| **Closing a batch reaches everyone.** The close is kept in one shared place and in `sessionStorage` (`edunet.mock.batches.v1`), so the admin, the trainer and the student all see Closed, also after a reload. Clear it with `sessionStorage.removeItem("edunet.mock.batches.v1")` | Close S4F-2026-001 as admin → sign in as Priya: the card says Closed and her result appears; "Quick check" shows "This batch is closed" (the API answers 409 `BATCH_CLOSED`) |
+| **Reports follow a close**: certification updates once the eligibility check completes | Close S4F-2026-001: overall certification 26.4% → 19.6% on the reports page, the CSV and the dashboard |
+| **Closed batches can't be edited or deleted**: Edit is disabled ("Closed batches can't be changed"), Delete is hidden, and the API answers 409 `BATCH_CLOSED` | FDP-2024-001 on the Batches page |
+| **"Ended — ready to close"**: an active batch past its end date (IST) gets this hint, and the status filter has "Ended (not closed)" | S4F-2026-002 (ended 30 Jun 2026) |
+| **Student numbers**: the report card is "Students (unique)" (each student once, 49); per-batch counts are "Enrolled" (they add up to 198) | `/admin`, `/admin/reports`, Batches page |
+| **Advanced course**: S4FA-2026-001 and S4FA-2026-002 use the new published course **Skills4Future Advanced Course** (4 modules) | Priya on S4FA-2026-001: 1 of 4 modules done |
+| **Test windows sit inside the batch**: the create-test form and the API refuse a window that opens before the batch starts or closes after it ends | Create a test on S4F-2026-003 closing after 29 Jan 2027 |
+| **Final attendance for closed batches**: S4F-2025-007, FDP-2024-001, S4F-2025-008 and S4F-2025-009 have 12 sessions each (Priya, in the last three, attended 11 of 12 = 91.7%) | Priya's attendance on FDP-2024-001, S4F-2025-008, S4F-2025-009 |
+| **Dates**: timestamps such as "Closed on" and "issued" are shown in IST | Batch detail after a close |
 
 ### Demo accounts
 
@@ -122,12 +139,13 @@ Defined in `src/mocks/adminHandlers.ts`.
 | Course **Digital Skills Starter** (published, Epic 3) | Open it as Priya on S4F-2026-003 | Every material case: YouTube video, a working PDF, a broken PDF, a plain link, a module with two materials (PDF + Vimeo), a module with no material |
 | Course **Course Under Review** (draft, Epic 3) | Open AICTE-2025-004 as Priya | Edge case "course unpublished after batch creation": the student sees "This course isn't published yet" |
 | Batch **S4F-2026-002** | Delete | Allowed (0 students) |
-| Batches **S4F-2026-001**, **S4F-2026-003**, **S4FA-2026-001**, **AICTE-2025-004**, **S4F-2025-007**, **S4F-2025-008**, **S4F-2025-009**, **FDP-2024-001**, **S4FA-2026-002** | Delete | Refused: they have students and records |
-| Batch **FDP-2024-001** | Edit | Its current picks show as "(archived)" program and institution, "(unpublished)" course and "(inactive)" trainer, and it still saves |
+| Batches **S4F-2026-001**, **S4F-2026-003**, **S4FA-2026-001**, **S4FA-2026-002** | Delete | Refused: they have students and records (409 `BATCH_HAS_RECORDS`) |
+| Batches **AICTE-2025-004**, **S4F-2025-007**, **S4F-2025-008**, **S4F-2025-009**, **FDP-2024-001** (closed) | Delete | Not offered; the API answers 409 `BATCH_CLOSED` |
+| Batch **FDP-2024-001** | Edit | Disabled: the batch is closed ("Closed batches can't be changed"). Its picks are an archived program and institution, an unpublished course and an inactive trainer; the edit form still labels such picks on any batch that can be edited |
 
 Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive), plus the trainers in the user directory below.
 
-Every batch has a real list of enrolled students, and its student count is always the size of that list: S4F-2026-001 42, AICTE-2025-004 35, S4F-2025-007 30, FDP-2024-001 25, S4F-2026-002 0, S4F-2026-003 12, S4FA-2026-001 15, S4F-2025-008 15, S4F-2025-009 16, S4FA-2026-002 8. For Epic 3, **AICTE-2025-004 now belongs to Ravi Trainer and uses "Course Under Review"**, and the new batch **S4F-2026-003** (Skills4Future Foundation, GECN Nagpur, "Digital Skills Starter", Ravi) was added. For Epic 4, **S4FA-2026-001** (Skills4Future Advanced, GECN Nagpur, Ravi, 2 Nov 2026 – 31 Mar 2027; Priya + 14 batchmates) was added, and Skills4Future Foundation's **max team size changed from 4 to 3**. For Epic 5, two closed batches were added at KIT Kolhapur with Arjun Patel (Skills4Future Foundation): **S4F-2025-008** (1 Sep – 19 Dec 2025, certificate PDFs still generating) and **S4F-2025-009** (6 Oct 2025 – 30 Jan 2026, certificates issued), and **Priya was added to FDP-2024-001** in place of one seed student (so its count stays 25). Priya is in both new batches.
+Every batch has a real list of enrolled students, and its student count is always the size of that list: S4F-2026-001 42, AICTE-2025-004 35, S4F-2025-007 30, FDP-2024-001 25, S4F-2026-002 0, S4F-2026-003 12, S4FA-2026-001 15, S4F-2025-008 15, S4F-2025-009 16, S4FA-2026-002 8. For Epic 3, **AICTE-2025-004 now belongs to Ravi Trainer and uses "Course Under Review"**, and the new batch **S4F-2026-003** (Skills4Future Foundation, GECN Nagpur, "Digital Skills Starter", Ravi) was added. For Epic 4, **S4FA-2026-001** (Skills4Future Advanced, GECN Nagpur, Ravi, 2 Nov 2026 – 31 Mar 2027; Priya + 14 batchmates; course "Skills4Future Advanced Course" since the demo fixes) was added, and Skills4Future Foundation's **max team size changed from 4 to 3**. For Epic 5, two closed batches were added at KIT Kolhapur with Arjun Patel (Skills4Future Foundation): **S4F-2025-008** (1 Sep – 19 Dec 2025, certificate PDFs still generating) and **S4F-2025-009** (6 Oct 2025 – 30 Jan 2026, certificates issued), and **Priya was added to FDP-2024-001** in place of one seed student (so its count stays 25). Priya is in both new batches.
 
 ### User directory seed (`/admin/users`)
 
@@ -175,9 +193,9 @@ Defined in `src/mocks/learningHandlers.ts`, using the same programs, courses, ba
 | Who | Batches | What to try |
 |---|---|---|
 | **Ravi Trainer** | S4F-2026-001 (active, 8 attendance sessions, 8 questions), S4F-2026-003 (active, 4 attendance sessions, 6 questions), AICTE-2025-004 (closed, 5 sessions), S4FA-2026-001 (active, Epic 4 — no sessions or questions) | Dashboard cards 4 / 3 / 1 / 49 distinct students (S4FA-2026-001's 15 students are also in S4F-2026-001). Other trainers' batches (e.g. `/trainer/batches/103/attendance`) show "You don't have access to this batch"; `/trainer/batches/999/…` shows "Batch not found" |
-| **Priya Student** | S4F-2026-001 and S4F-2026-003 (Skills4Future Foundation), AICTE-2025-004 (AICTE Green Skills, closed), S4FA-2026-001 (Skills4Future Advanced, Epic 4); Epic 5 added the closed FDP-2024-001, S4F-2025-008 and S4F-2025-009 — dashboard cards 4 programs / 7 batches / 3 active / 4 closed | Course progress: 1 of 3 and 2 of 6 modules done. Attendance: 87.5% vs 75% (meets) on S4F-2026-001, 40% vs 70% (below, flagged) on AICTE-2025-004, 25% vs 75% (below, flagged) on S4F-2026-003 — so her test start there is refused (see Assessments below). "Not evaluated" is now only seen with a batch that has no sessions. `/student/batches/103/…` → no access |
+| **Priya Student** | S4F-2026-001 and S4F-2026-003 (Skills4Future Foundation), AICTE-2025-004 (AICTE Green Skills, closed), S4FA-2026-001 (Skills4Future Advanced, Epic 4); Epic 5 added the closed FDP-2024-001, S4F-2025-008 and S4F-2025-009 — dashboard cards 4 programs / 7 batches / 3 active / 4 closed | Course progress: 1 of 3 (S4F-2026-001), 2 of 6 (S4F-2026-003) and 1 of 4 (S4FA-2026-001) modules done. Attendance: 87.5% vs 75% (meets) on S4F-2026-001, 40% vs 70% (below, flagged) on AICTE-2025-004, 25% vs 75% (below, flagged) on S4F-2026-003 — so her test start there is refused (see Assessments below). "Not evaluated" is now only seen with a batch that has no sessions. `/student/batches/103/…` → no access |
 
-Attendance rules in the mock: a student with no records is **Not evaluated** (% shown as "—"); below the program's `min_attendance_pct` is **Below requirement** and `is_flagged`; otherwise **Meets requirement**. A second session on the same date returns 409 `DUPLICATE_SESSION` (try 10 Feb 2026 on S4F-2026-001). Closed batches are read-only (409 `BATCH_CLOSED`). Question POSTs with a missing field return 400 `VALIDATION_ERROR`. PDFs stored at `/files/…` are served as small real PDFs generated in the browser.
+Attendance rules in the mock: a student with no records is **Not evaluated** (% shown as "—"); below the program's `min_attendance_pct` is **Below requirement** and `is_flagged`; otherwise **Meets requirement**. A second session on the same date returns 409 `DUPLICATE_SESSION` (try 10 Nov 2026 on S4F-2026-001). Closed batches are read-only (409 `BATCH_CLOSED`). Question POSTs with a missing field return 400 `VALIDATION_ERROR`. PDFs stored at `/files/…` are served as small real PDFs generated in the browser.
 
 **Placeholder data:** the student dashboard's **certificate statuses** are made-up samples in the mock (marked `PLACEHOLDER` in `learningHandlers.ts`); certificates come in a later epic. Set `localStorage.mockPlaceholders = "off"` and reload to see the dashboard without them ("not available yet"). The dashboard's **upcoming tests are real**: they come from `GET /api/student/tests` (the tests with status Upcoming or Open).
 
@@ -216,7 +234,7 @@ Defined in `src/mocks/testsHandlers.ts`, built on the same batches, question ban
 | S4F-2026-003 (bank 6) | Digital skills check | Open, 5 questions | Priya's attendance is 25% vs 75% → start refused (`ATTENDANCE_BELOW_REQUIREMENT`) |
 | AICTE-2025-004 (closed) | — | — | "No tests yet", Create test disabled |
 
-Unlike the other mocks, **tests and attempts are kept in `sessionStorage`** (`edunet.mock.tests.v2`), so refreshing the page resumes the same attempt with its saved answers and running timer, as a real server would. Closing the tab, or a new browser profile, starts again from the seed. To start over in the same tab, run `sessionStorage.removeItem("edunet.mock.tests.v2")` and reload.
+Unlike the other mocks, **tests and attempts are kept in `sessionStorage`** (`edunet.mock.tests.v3`), so refreshing the page resumes the same attempt with its saved answers and running timer, as a real server would. Closing the tab, or a new browser profile, starts again from the seed. To start over in the same tab, run `sessionStorage.removeItem("edunet.mock.tests.v3")` and reload.
 
 ### Admin dashboard and reports mock data (ELAM-179)
 
@@ -226,12 +244,12 @@ Defined in `src/mocks/reportsHandlers.ts`, built from the same seed as the other
 |---|---|---|
 | Total programs | 5 (active and archived) | Programs page, status "All" |
 | Total batches | 10 (S4FA-2026-001 added for Epic 4; S4F-2025-008 and S4F-2025-009 for Epic 5; S4FA-2026-002 for the Solo permission) | Batches page |
-| Total students | 49 distinct students | Users page with role Student |
+| Students (unique) | 49 distinct students (each counted once) | Users page with role Student |
 | Attendance per batch | the trainer attendance summary average (S4F-2026-001 → 77.9%); "—" when nobody has been marked | Trainer → Attendance summary |
-| Students per batch | the batch's student count | Batches page |
+| Enrolled per batch | the batch's student count (enrolments; they add up to 198) | Batches page |
 | Failed invites | 7 | Users page, invite status Failed |
 
-**Completion and certification (Epic 5)** now come from the certificates mock (`certificatesHandlers.ts`), so they agree with the eligibility panel and the student certificates: **course completion** = students whose course is complete ÷ enrolled; **certification rate** = issued certificates ÷ evaluated students in closed batches ("—" for active batches; revoked and still-generating certificates don't count). With no filter: 10 batches, 49 students, attendance 79.3%, completion 67.3%, certification 40.5%. The real definitions are open questions for the backend (contract question 92). Percentages are shown exactly as sent.
+**Completion and certification (Epic 5)** now come from the certificates mock (`certificatesHandlers.ts`), so they agree with the eligibility panel and the student certificates: **course completion** = students whose course is complete ÷ enrolled; **certification rate** = issued certificates ÷ evaluated students in closed batches ("—" for active batches; revoked and still-generating certificates don't count). With no filter: 10 batches, 49 students, attendance 75.3%, completion 67.7%, certification 26.4% (19.6% after closing S4F-2026-001). The real definitions are open questions for the backend (contract question 92). Percentages are shown exactly as sent.
 
 Try the filters: *Skills4Future — Foundation Course* → 6 batches; *Government College of Engineering, Nagpur* → 5; Foundation + *KIT's College of Engineering, Kolhapur* → 3; *Skills4Future — Advanced Course* + Kolhapur → "No data for this filter". **Export CSV** (Epic 5 check, ELAM-439) sends the applied filters and saves the file under the server's `Content-Disposition` name (mock: `edunet-report-<yyyy-mm-dd>[-<program>][-<institution code>].csv`); the CSV starts with the six metrics (same numbers as the cards), then the per-batch rows.
 
@@ -247,13 +265,13 @@ Try the filters: *Skills4Future — Foundation Course* → 6 batches; *Governmen
 
 ### Capstone project mock data (Epic 4: ELAM-25, 27, 333, 351)
 
-Defined in `src/mocks/projectsHandlers.ts`, on the same batches, students and program rules as the other screens. **Program rules come from the program** (Programs page) and are read-only on every project screen: Skills4Future Foundation = **Team, max 3** (changed from 4 for Epic 4), Skills4Future Advanced = **Solo or Team, max 3**, AICTE Green Skills = **Solo**. Teams, solo registrations, submissions, reviews and the trainer's Solo setting are kept in **`sessionStorage`** (`edunet.mock.projects.v2`), so logging out and in as the other role in the same tab shows each other's changes. To start over: `sessionStorage.removeItem("edunet.mock.projects.v2")` and reload.
+Defined in `src/mocks/projectsHandlers.ts`, on the same batches, students and program rules as the other screens. **Program rules come from the program** (Programs page) and are read-only on every project screen: Skills4Future Foundation = **Team, max 3** (changed from 4 for Epic 4), Skills4Future Advanced = **Solo or Team, max 3**, AICTE Green Skills = **Solo**. Teams, solo registrations, submissions, reviews and the trainer's Solo setting are kept in **`sessionStorage`** (`edunet.mock.projects.v3`), so logging out and in as the other role in the same tab shows each other's changes. To start over: `sessionStorage.removeItem("edunet.mock.projects.v3")` and reload.
 
 **Trainer Solo permission (Epic 4 change, contract §2.16).** Students can register Solo only after the batch's trainer allows it. On **Project setup** a **Participation** section shows the program's mode and max team size (read-only). In a **Solo or Team** program it has the switch **"Allow students to participate solo"** (default off; "When off, students must form teams."), saved with the same Save button. A Team-only or Solo-only program shows a locked badge ("Teams only" / "Solo only" · Set by program) instead. Turning Solo off while students are already Solo asks first ("N students already registered as Solo. They will stay Solo. New students won't be able to choose Solo."); Cancel keeps it on. The switch is disabled when the batch is closed or the deadline has passed. Students see the Solo option only when the API says `solo_allowed`; with Solo off in a Solo or Team program they see the team builder plus "Solo participation isn't enabled for this batch. Talk to your trainer if you need to work alone." Students who are already Solo keep their Solo view and can still submit. If Solo is turned off while a student's page is open, clicking Solo shows "Your trainer has turned off Solo participation for this batch" and the option disappears.
 
 | Batch | Project | Priya (student) | Ravi (trainer) — Project reviews |
 |---|---|---|---|
-| S4F-2026-001 (Team, max 3) | Set up; **deadline passed** (20 Apr 2026) | Regular member of **S4F-T-0001** (leader Aarav): sees the team and the submission, no controls ("Only your Team Leader can submit") | S4F-T-0001 v1 Needs changes 55 (PDF); S4F-T-0002 Approved 82 (GitHub link) |
+| S4F-2026-001 (Team, max 3) | Set up; **deadline passed** (20 Dec 2026) | Regular member of **S4F-T-0001** (leader Aarav): sees the team and the submission, no controls ("Only your Team Leader can submit") | S4F-T-0001 v1 Needs changes 55 (PDF); S4F-T-0002 Approved 82 (GitHub link) |
 | S4F-2026-003 (Team, max 3) | **Not set up** | "Your trainer hasn't published the project yet" | No submissions. Set it up (Project setup), then Priya can create a team — the next code is **S4F-T-0003** |
 | S4FA-2026-001 (Solo or Team, max 3) — new in Epic 4 | Set up; deadline 15 Mar 2027; **Solo allowed** (2 students already Solo) | **Not registered**: choose team or solo; 4 free batchmates; next team code S4FA-T-0004. Ravi can turn Solo off here to see the note | S4FA-T-0001 Submitted (GitHub link), solo Under review (.ipynb), S4FA-T-0002 Needs changes 48 (.ppt), solo Approved 91.5 (.py), S4FA-T-0003 **v2 "Resubmitted — needs review"** (v1 Needs changes 60) |
 | AICTE-2025-004 (Solo, closed) | Set up; batch closed | Solo, **Approved 88** (PDF) — read-only | Read-only project setup |
@@ -272,7 +290,7 @@ Uploads: .pdf, .ppt, .ipynb, .py, .zip up to 20 MB, or a `https://github.com/<ow
 
 ### Certification mock data (Epic 5: ELAM-29, 31, 402)
 
-Defined in `src/mocks/certificatesHandlers.ts`. It stands in for the backend: eligibility is worked out **only in the mock**, from the same attendance, closed-test scores, course progress and project reviews as the other screens and the program's minimum attendance, pass mark and project rule. Batches that closed before Epic 5 use fixed per-student records where data is missing. State is in memory: a reload reopens a batch you closed.
+Defined in `src/mocks/certificatesHandlers.ts`. It stands in for the backend: eligibility is worked out **only in the mock**, from the same attendance, closed-test scores, course progress and project reviews as the other screens and the program's minimum attendance, pass mark and project rule. Batches that closed before Epic 5 use fixed per-student records where data is missing. A batch you close stays closed after a reload (kept in `sessionStorage` `edunet.mock.batches.v1`); a new tab starts from the seed.
 
 **Super Admin — close a batch:** open **S4F-2026-003** (`/admin/batches/106`) → **Close batch** → confirm. The panel says "Eligibility check in progress" for about 3 seconds (the page checks every 5 s), then shows 12 evaluated · 3 eligible · 9 not eligible; Priya has two reasons (attendance 25% / 75% and course 33.3% / 100%). Every closed batch shows its eligibility panel (e.g. AICTE-2025-004 `/admin/batches/102`). A batch that hasn't started yet (create one with a future start date) shows **Close batch** disabled with the reason.
 
