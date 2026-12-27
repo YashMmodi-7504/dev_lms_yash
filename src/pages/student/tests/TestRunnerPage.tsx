@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ListSkeleton, SectionError } from "@/components/learning/shared";
 import { TestAccessState } from "@/components/tests/shared";
+import { BATCH_CLOSED_MESSAGE } from "@/components/tests/StartAttemptButton";
 
 const OPTIONS: OptionKey[] = ["A", "B", "C", "D"];
 const AUTOSAVE_EVERY_MS = 30_000;
@@ -101,6 +102,17 @@ function Runner({ attempt, testId }: { attempt: Attempt; testId: string }) {
     void forget(testId, attemptId);
   }, [attemptId, testId]);
 
+  // The batch was closed while the test was open (409 BATCH_CLOSED): stop, explain, and go back to the test page,
+  // which shows the closed-batch note.
+  const batchClosed = useCallback(() => {
+    lockedRef.current = true;
+    setLocked(true);
+    window.clearTimeout(saveTimer.current);
+    toast.error(BATCH_CLOSED_MESSAGE);
+    navigate(`/student/tests/${testId}`, { replace: true });
+    void forget(testId, attemptId);
+  }, [attemptId, testId]);
+
   // ---------- autosave: every 30 s, soon after each change, never two at once, backoff on failure ----------
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "offline">("idle");
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -131,6 +143,7 @@ function Runner({ attempt, testId }: { attempt: Attempt; testId: string }) {
         finish("Time is up — your last saved answers were submitted", "info");
         return;
       }
+      if (isCode(e, TestError.BATCH_CLOSED)) { inFlight.current = false; batchClosed(); return; }
       failed = true;
       failures.current += 1;
       setSaveState("offline");
@@ -142,7 +155,7 @@ function Runner({ attempt, testId }: { attempt: Attempt; testId: string }) {
       again.current = false;
       saveTimer.current = window.setTimeout(() => void save(), 300);
     }
-  }, [attemptId, finish]);
+  }, [attemptId, finish, batchClosed]);
 
   useEffect(() => {
     const t = window.setInterval(() => void save(), AUTOSAVE_EVERY_MS);
@@ -184,6 +197,7 @@ function Runner({ attempt, testId }: { attempt: Attempt; testId: string }) {
       } catch (e) {
         if (isCode(e, TestError.ATTEMPT_TIME_EXPIRED)) { setSubmitting(false); finish("Time is up — your last saved answers were submitted", "info"); return; }
         if (isCode(e, TestError.ATTEMPT_ALREADY_SUBMITTED)) { setSubmitting(false); finish("This attempt was already submitted", "info"); return; }
+        if (isCode(e, TestError.BATCH_CLOSED)) { setSubmitting(false); batchClosed(); return; }
         if (auto && tryNo < 3) { await new Promise((r) => setTimeout(r, 2000)); continue; }
         setSubmitting(false);
         submitBusy.current = false;
@@ -201,7 +215,7 @@ function Runner({ attempt, testId }: { attempt: Attempt; testId: string }) {
         return;
       }
     }
-  }, [attemptId, finish]);
+  }, [attemptId, finish, batchClosed]);
 
   // Auto-submit at zero (once).
   useEffect(() => {

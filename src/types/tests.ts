@@ -7,7 +7,7 @@
  * The server decides scores, pass/fail, eligibility, retake eligibility, time and grading; the frontend only shows them.
  * Nothing the student side receives contains correct answers.
  */
-import type { EntityId } from "./admin";
+import type { BatchStatus, EntityId } from "./admin";
 import type { OptionKey } from "./learning";
 
 // ---------- Trainer: tests per batch (ELAM-191 API, ELAM-192 UI) ----------
@@ -72,7 +72,8 @@ export interface AttemptStatusInfo {
 export interface StudentTest extends AttemptStatusInfo {
   id: EntityId;
   title: string;
-  batch: { id: EntityId; batch_code: string; program_name?: string; course_title?: string };
+  /** status (assumed field): CLOSED when the batch has been closed — its tests can no longer be taken. */
+  batch: { id: EntityId; batch_code: string; program_name?: string; course_title?: string; status?: BatchStatus };
   opens_at: string;
   closes_at: string;
   duration_minutes: number;

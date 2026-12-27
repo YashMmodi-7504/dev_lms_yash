@@ -1,9 +1,9 @@
 import { delay, http, HttpResponse } from "msw";
-import { seed, type SeedBatch } from "./adminHandlers";
+import { SEED_CLOSED_BATCH_IDS, seed, type SeedBatch } from "./adminHandlers";
 import { attendanceOf, courseProgressOf, hasSessions } from "./learningHandlers";
 import { closedTestBest } from "./testsHandlers";
 import { projectOutcome } from "./projectsHandlers";
-import { certificateHooks, mockFailing } from "./sharedState";
+import { batchClosures, certificateHooks, mockFailing } from "./sharedState";
 import { env } from "@/config/env";
 
 /**
@@ -23,8 +23,8 @@ import { env } from "@/config/env";
  * Each enrollment from GET /api/student/enrollments carries `certificate` (set through sharedState.certificateHooks).
  *
  * Eligibility (per student, with the program's min_attendance_pct, pass_pct and project_required):
- * - Attendance: the attendance screens' number. A batch with no sessions at all that closed before Epic 5 uses a
- *   recorded figure instead. No attendance recorded → not eligible.
+ * - Attendance: the attendance screens' number (every seeded closed batch now has final attendance sessions). A batch
+ *   with no sessions at all that closed before Epic 5 would use a recorded figure instead. No attendance → not eligible.
  * - Assessment: best score over the batch's closed tests. No closed test yet → not checked. Past batches without
  *   tests use a recorded score.
  * - Course: the student's live progress if they have any; otherwise a recorded figure. Must be 100%.
@@ -40,7 +40,8 @@ import { env } from "@/config/env";
  * Closing S4F-2026-003 as admin: PENDING, then COMPLETED after about 3 s with a mix (eligible, one reason, two reasons).
  *
  * Test switches — localStorage.mockFail (comma-separated): close-batch, eligibility, certificate-pdf, verify → 500.
- * State is in memory (like the admin mock): a reload reopens S4F-2026-003.
+ * Closing is recorded in sharedState.batchClosures (sessionStorage), so a closed batch, its date and its eligibility
+ * check survive a reload and a switch of demo login in the same tab; every other mock reads the same batch status.
  */
 
 type Program = (typeof seed.programs)[number];
@@ -57,8 +58,9 @@ const programOf = (b: SeedBatch) => seed.programs.find((p) => same(p.id, b.progr
 const userOf = (id: number) => seed.users.find((u) => same(u.id, id));
 const fmt = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)}%`;
 
-/** Batches that were already closed in the seed: their missing figures come from fixed records. */
-const PAST = new Set(seed.batches.filter((b) => b.status === "CLOSED").map((b) => String(b.id)));
+/** Batches that were already closed in the seed: their missing figures come from fixed records. Batches closed in the
+ * demo are not "past": they are evaluated from their live attendance, tests, progress and project. */
+const PAST = SEED_CLOSED_BATCH_IDS;
 
 /** Fixed per student and batch: 0–99. */
 const h = (batchId: unknown, studentId: number) => (studentId * 31 + Number(batchId) * 17) % 100;
@@ -66,9 +68,10 @@ const h = (batchId: unknown, studentId: number) => (studentId * 31 + Number(batc
 /** Per student overrides (batch:student). Priya's past batches, so she has one batch per certificate status. */
 const OVERRIDE: Record<string, Partial<{ attendance: number | null; assessment: number | null; completion: number | null; project: "APPROVED" | "OTHER" }>> = {
   "102:3": { assessment: 76, completion: null }, // + her real 40% attendance → 2 reasons
-  "105:3": { attendance: 92, assessment: 81, completion: 100, project: "APPROVED" },
-  "108:3": { attendance: 88, assessment: 74, completion: 100, project: "APPROVED" },
-  "109:3": { attendance: 90, assessment: 79, completion: 100, project: "APPROVED" },
+  // Attendance for these three comes from their seeded sessions (Priya 11 of 12 = 91.7%, learningHandlers.ts).
+  "105:3": { assessment: 81, completion: 100, project: "APPROVED" },
+  "108:3": { assessment: 74, completion: 100, project: "APPROVED" },
+  "109:3": { assessment: 79, completion: 100, project: "APPROVED" },
 };
 const REVOKED = new Set(["105:3", "109:141"]);
 /** Fixed certificate IDs for the demo (24 characters); the others are generated from the batch and student. */
@@ -88,9 +91,15 @@ for (const id of PAST) {
   const b = findBatch(id)!;
   runs.set(id, { status: "COMPLETED", completesAt: 0, finishedAt: b.closed_at ?? `${b.end_date}T18:00:00.000Z` });
 }
+// Checks started by closing a batch earlier in this tab (pending ones finish at their original time).
+for (const [id, c] of Object.entries(batchClosures.all())) {
+  if (PAST.has(id)) continue;
+  const done = Date.now() >= c.check_completes_at;
+  runs.set(id, { status: done ? "COMPLETED" : "PENDING", completesAt: c.check_completes_at, finishedAt: done ? new Date(c.check_completes_at).toISOString() : "" });
+}
 function runOf(b: SeedBatch): Run | undefined {
   const r = runs.get(String(b.id));
-  if (r && r.status === "PENDING" && Date.now() >= r.completesAt) { r.status = "COMPLETED"; r.finishedAt = new Date().toISOString(); }
+  if (r && r.status === "PENDING" && Date.now() >= r.completesAt) { r.status = "COMPLETED"; r.finishedAt = new Date(r.completesAt).toISOString(); }
   return r;
 }
 
@@ -242,7 +251,9 @@ export const certificatesHandlers = [
     if (b.start_date > now.toISOString().slice(0, 10)) return fail(422, "BATCH_NOT_CLOSABLE", "This batch hasn't started yet, so it can't be closed.");
     b.status = "CLOSED";
     b.closed_at = now.toISOString();
-    runs.set(String(b.id), { status: "PENDING", completesAt: Date.now() + 3000, finishedAt: "" });
+    const completesAt = Date.now() + 3000;
+    runs.set(String(b.id), { status: "PENDING", completesAt, finishedAt: "" });
+    batchClosures.record(b.id, { closed_at: b.closed_at, check_completes_at: completesAt });
     return ok({ batch: { id: b.id, status: "CLOSED", closedAt: b.closed_at }, eligibility: { status: "PENDING" } });
   }),
 

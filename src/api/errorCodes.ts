@@ -39,7 +39,7 @@ export const ErrorCode = {
   // Student CSV import — ELAM-136
   CSV_MISSING_COLUMNS: "CSV_MISSING_COLUMNS", // 400, assumed name — confirm (details.missing)
   CSV_EMPTY: "CSV_EMPTY", // 400, empty file or header only — assumed name
-  BATCH_CLOSED: "BATCH_CLOSED", // 409, import into a closed batch — assumed name
+  BATCH_CLOSED: "BATCH_CLOSED", // 409, any change to a closed batch (import, edit, delete, attendance, tests, reviews) — assumed name
   // Users — ELAM-138
   USER_EMAIL_EXISTS: "USER_EMAIL_EXISTS", // 409, assumed name — confirm
   USER_PHONE_EXISTS: "USER_PHONE_EXISTS", // 409, assumed name — confirm

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./client";
 import { publicGet } from "./publicClient";
@@ -31,7 +32,7 @@ export function useCloseBatch(batchId: EntityId) {
         qc.invalidateQueries({ queryKey: ["batches"] }),
         qc.invalidateQueries({ queryKey: ["batch", String(batchId)] }),
         qc.invalidateQueries({ queryKey: certKeys.eligibility(batchId) }),
-        qc.invalidateQueries({ queryKey: ["admin-reports"] }),
+        qc.invalidateQueries({ queryKey: ["admin-reports"] }), // the dashboard reads the same report query
       ]),
   });
 }
@@ -50,13 +51,28 @@ export function explainCloseError(e: unknown): string {
 }
 
 /** Eligibility results; refetched every 5 seconds only while the server says PENDING. */
-export const useEligibility = (batchId: EntityId, enabled: boolean) =>
-  useQuery({
+export function useEligibility(batchId: EntityId, enabled: boolean) {
+  const qc = useQueryClient();
+  const q = useQuery({
     queryKey: certKeys.eligibility(batchId),
     queryFn: () => api.get<EligibilityResults>(`/admin/batches/${batchId}/eligibility`),
     enabled,
-    refetchInterval: (q) => (q.state.data?.status === "PENDING" ? 5000 : false),
+    refetchInterval: (query) => (query.state.data?.status === "PENDING" ? 5000 : false),
   });
+  // When a check seen as PENDING finishes, the certification numbers change: refetch the reports and dashboard
+  // (and the batch lists), so nobody sees the old "—" until the cache expires.
+  const status = q.data?.status;
+  const seenPending = useRef(false);
+  useEffect(() => {
+    if (status === "PENDING") seenPending.current = true;
+    else if (status === "COMPLETED" && seenPending.current) {
+      seenPending.current = false;
+      void qc.invalidateQueries({ queryKey: ["admin-reports"] });
+      void qc.invalidateQueries({ queryKey: ["batches"] });
+    }
+  }, [status, qc]);
+  return q;
+}
 
 // ---------- ELAM-31 ----------
 /** The issued certificate PDF. Errors are ApiErrors read from the JSON body (CERTIFICATE_NOT_ISSUED, …). */

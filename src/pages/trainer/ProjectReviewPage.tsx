@@ -57,12 +57,23 @@ export function ProjectReviewPage() {
       <TrainerBatchPicker batchId={id} section="projects" />
       {batches.isLoading ? <Card><ListSkeleton rows={4} label="Loading…" /></Card>
         : batches.isError ? <Card><SectionError title="Couldn't load your batches" error={batches.error} onRetry={() => batches.refetch()} /></Card>
-        : batch ? <SubmissionsList key={String(batch.id)} batchId={batch.id} /> : null}
+        : batch ? (
+          <>
+            {batch.status === "CLOSED" && (
+              <Alert className="mb-4" data-testid="review-closed-note">
+                <Lock />
+                <AlertTitle>This batch is closed</AlertTitle>
+                <AlertDescription>Submissions and reviews are kept, but reviews can't be changed any more.</AlertDescription>
+              </Alert>
+            )}
+            <SubmissionsList key={String(batch.id)} batchId={batch.id} closed={batch.status === "CLOSED"} />
+          </>
+        ) : null}
     </div>
   );
 }
 
-function SubmissionsList({ batchId }: { batchId: EntityId }) {
+function SubmissionsList({ batchId, closed }: { batchId: EntityId; closed: boolean }) {
   const list = useProjectSubmissions(batchId);
   const [status, setStatus] = useState<ReviewStatus | "ALL">("ALL");
   const [q, setQ] = useState("");
@@ -131,7 +142,7 @@ function SubmissionsList({ batchId }: { batchId: EntityId }) {
           </div>
         )}
 
-      <DetailsDrawer id={openId} batchId={batchId} onClose={() => setOpenId(null)} />
+      <DetailsDrawer id={openId} batchId={batchId} closed={closed} onClose={() => setOpenId(null)} />
     </Card>
   );
 }
@@ -166,7 +177,7 @@ function SubmissionRow({ r, onOpen }: { r: SubmissionListItem; onOpen: () => voi
   );
 }
 
-function DetailsDrawer({ id, batchId, onClose }: { id: EntityId | null; batchId: EntityId; onClose: () => void }) {
+function DetailsDrawer({ id, batchId, closed, onClose }: { id: EntityId | null; batchId: EntityId; closed: boolean; onClose: () => void }) {
   const detail = useSubmissionDetail(id ?? undefined);
   const d = detail.data;
   return (
@@ -182,7 +193,7 @@ function DetailsDrawer({ id, batchId, onClose }: { id: EntityId | null; batchId:
         <DialogBody className="space-y-5 py-4">
           {detail.isLoading ? <ListSkeleton rows={4} label="Loading the submission…" />
             : detail.isError ? <SectionError title="Couldn't load this submission" error={detail.error} onRetry={() => detail.refetch()} />
-            : d ? <Details d={d} batchId={batchId} key={`${String(d.id)}-${d.version}`} /> : null}
+            : d ? <Details d={d} batchId={batchId} closed={closed} key={`${String(d.id)}-${d.version}`} /> : null}
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Close</Button>
@@ -192,7 +203,7 @@ function DetailsDrawer({ id, batchId, onClose }: { id: EntityId | null; batchId:
   );
 }
 
-function Details({ d, batchId }: { d: SubmissionDetail; batchId: EntityId }) {
+function Details({ d, batchId, closed }: { d: SubmissionDetail; batchId: EntityId; closed: boolean }) {
   return (
     <>
       <section className="space-y-2" aria-label="Who submitted">
@@ -232,6 +243,12 @@ function Details({ d, batchId }: { d: SubmissionDetail; batchId: EntityId }) {
           <Lock />
           <AlertTitle>Approved</AlertTitle>
           <AlertDescription>This project is approved and locked. The review can't be changed.</AlertDescription>
+        </Alert>
+      ) : closed ? (
+        <Alert data-testid="review-closed">
+          <Lock />
+          <AlertTitle>This batch is closed</AlertTitle>
+          <AlertDescription>The review can't be changed in a closed batch.</AlertDescription>
         </Alert>
       ) : (
         <ReviewForm d={d} batchId={batchId} />

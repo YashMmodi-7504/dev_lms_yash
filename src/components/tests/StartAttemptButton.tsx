@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertCircle, Loader2, PlayCircle, RotateCcw, RotateCw } from "lucide-react";
+import { toast } from "sonner";
 import type { ApiError } from "@/api/client";
 import { TestError, useStartTest } from "@/api/tests";
 import type { EntityId } from "@/types/admin";
@@ -10,6 +11,8 @@ import { pct } from "@/components/learning/shared";
 import { when } from "./shared";
 
 type Refusal = { title: string; message: string; resumeId?: EntityId; retry?: boolean };
+
+export const BATCH_CLOSED_MESSAGE = "This batch is closed. Tests can no longer be taken.";
 
 const num = (v: unknown) => (typeof v === "number" ? v : undefined);
 
@@ -30,6 +33,8 @@ export function explainStartError(e: unknown): Refusal {
     }
     case TestError.TEST_NOT_OPEN:
       return { title: "This test hasn't opened yet", message: typeof d.opens_at === "string" ? `It opens on ${when(d.opens_at)}. Come back then.` : "Come back when the test window opens." };
+    case TestError.BATCH_CLOSED:
+      return { title: "This batch is closed", message: BATCH_CLOSED_MESSAGE };
     case TestError.TEST_CLOSED:
       return { title: "This test has closed", message: "The test window has ended, so it can't be started any more." };
     case TestError.NO_ATTEMPTS_LEFT: {
@@ -67,6 +72,9 @@ export function StartAttemptButton({ testId, testTitle, retake = false }: { test
       const attempt = await start.mutateAsync(testId);
       navigate(`/student/tests/${testId}/attempt/${attempt.attempt_id}`);
     } catch (e) {
+      // The batch was closed after this page loaded: say so clearly. useStartTest refetches the test, and the page
+      // then shows the closed-batch note instead of this button.
+      if ((e as ApiError | null)?.code === TestError.BATCH_CLOSED) toast.error(BATCH_CLOSED_MESSAGE);
       setRefusal(explainStartError(e));
     } finally {
       busy.current = false;

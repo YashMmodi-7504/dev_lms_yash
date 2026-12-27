@@ -98,7 +98,13 @@ function CertificateItem({ e, getPdf, onPreview }: { e: Enrollment; getPdf: (e: 
         {st ? <Badge variant={st.variant}>{st.label}</Badge> : <Badge variant="muted">Not available yet</Badge>}
       </div>
 
-      {status === null && <p className="text-sm text-muted-foreground" data-testid="certificate-message">Available after the batch is closed.</p>}
+      {status === null && (
+        <p className="text-sm text-muted-foreground" data-testid="certificate-message">
+          {/* The server sends no certificate yet: either the batch is still running, or it has just closed and its
+              eligibility check hasn't finished (the batch status says which). */}
+          {e.batch.status === "CLOSED" ? "The batch is closed. Your eligibility is being checked — check back shortly." : "Available after the batch is closed."}
+        </p>
+      )}
 
       {status === "NOT_ELIGIBLE" && (
         <div className="text-sm" data-testid="certificate-message">

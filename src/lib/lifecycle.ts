@@ -53,6 +53,8 @@ export function explainLifecycleError(err: unknown, entityLabel: string): Lifecy
       return { ...base, title: "This course is used by batches", message: server ?? "Courses that batches use can't be deleted." };
     case ErrorCode.MODULE_HAS_PROGRESS:
       return { ...base, title: "Students have started this module", message: server ?? "Modules with student progress can't be deleted." };
+    case ErrorCode.BATCH_CLOSED:
+      return { ...base, title: "This batch is closed", message: "Closed batches can't be changed or deleted. Their records are kept." };
     case ErrorCode.BATCH_HAS_RECORDS:
       return { ...base, title: "This batch has students or records", message: server ?? "Batches with students, attendance or results can't be deleted." };
     default:
