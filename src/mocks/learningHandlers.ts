@@ -102,14 +102,15 @@ function studentBatch(me: User, id: unknown): SeedBatch | Response {
   return seed.enrolledIn(b.id).has(me.id) ? b : denied();
 }
 
-const learningBatch = (b: SeedBatch) => {
+/** `forTrainer` adds the trainer-only project fields (solo_participant_count). */
+const learningBatch = (b: SeedBatch, forTrainer = false) => {
   const o = seed.batchOut(b);
   return {
     id: o.id, batch_code: o.batch_code, program_id: o.program_id, program_name: o.program_name, institution_name: o.institution_name,
     course_id: o.course_id, course_title: o.course_title, trainer_name: o.trainer_name, start_date: o.start_date, end_date: o.end_date,
     status: o.status, student_count: o.student_count,
     // Epic 4 (assumed): the batch carries its project configuration and the program's project rules.
-    ...projectFieldsFor(b),
+    ...projectFieldsFor(b, forTrainer),
   };
 };
 const minPct = (b: SeedBatch) => seed.programs.find((p) => same(p.id, b.program_id))?.min_attendance_pct ?? 75;
@@ -292,7 +293,7 @@ export const bankOf = (batchId: unknown) => questions.filter((q) => same(q.batch
 export const learningHandlers = [
   // ===== Trainer dashboard (ELAM-202) =====
   http.get("*/api/trainer/batches", as("TRAINER", "trainer-batches", ({ me }) =>
-    ok(seed.batches.filter((b) => same(b.trainer_id, me.id)).map(learningBatch)))),
+    ok(seed.batches.filter((b) => same(b.trainer_id, me.id)).map((b) => learningBatch(b, true))))),
 
   http.get("*/api/trainer/dashboard/summary", as("TRAINER", "trainer-summary", ({ me }) => {
     const mine = seed.batches.filter((b) => same(b.trainer_id, me.id));
