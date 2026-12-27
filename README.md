@@ -6,7 +6,7 @@ The web frontend of the Edunet Unified LMS, a learning management system for Edu
 > - Start with **[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md)**: every endpoint, request body, response shape and error code the frontend expects, plus open questions.
 > - Run the app with `VITE_USE_MOCKS=true` (set it in your `.env`; `.env.example` ships with `false`) to see every expected behaviour; see [Mock mode and demo data](#mock-mode-and-demo-data).
 > - The mock handlers in `src/mocks/` (`handlers.ts` for auth, `adminHandlers.ts` for Super Admin, `certificatesHandlers.ts` for certification, …) are a working reference for each endpoint's rules.
-> - To point the app at the real backend, set `VITE_USE_MOCKS=false` and `VITE_API_BASE_URL` (e.g. `http://localhost:4000`) in `.env`, then restart `npm run dev`.
+> - To point the app at the real backend, set `VITE_USE_MOCKS=false` and `VITE_API_BASE_URL` (e.g. `http://localhost:4000`, without `/api`) in `.env.local`, then restart `npm run dev`. For a backend that doesn't allow `localhost` (CORS), use the dev proxy instead: see [Local development](docs/DEPLOYMENT.md#8-local-development-three-ways-to-run).
 
 ## Tech stack
 
@@ -53,11 +53,12 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 
 | Variable | Example | Meaning |
 |---|---|---|
-| `VITE_API_BASE_URL` | `http://localhost:4000` or `https://api.example.com/api` | Backend address, with or without `/api` (added when missing), so calls go to `…/api/...`. Required when mocks are off — otherwise the app shows "API URL not configured". |
+| `VITE_API_BASE_URL` | `http://localhost:4000` or `https://api.example.com` | Backend address **without `/api`**: the client adds it, so calls go to `…/api/...` (a value ending in `/api` still works). Required when mocks are off — otherwise the app shows "API URL not configured" (except in the dev server with `VITE_DEV_PROXY_TARGET`). |
 | `VITE_USE_MOCKS` | `true` | `true` runs the whole app against the in-browser fake API in `src/mocks/` (no backend needed) and shows a small "Demo mode — sample data" badge (not on `/verify`). Any other value sends requests to `VITE_API_BASE_URL`. |
 | `VITE_PUBLIC_APP_URL` | `https://your-app.vercel.app` | Optional. This frontend's public address, for certificate QR codes / verify links. Defaults to the address the app is opened on. |
+| `VITE_DEV_PROXY_TARGET` | `https://dev-lms-edunet-rishi-2.onrender.com` | **Local dev server only.** `npm run dev` forwards `/api` to this backend (no CORS needed); leave `VITE_API_BASE_URL` empty. Ignored by builds and Vercel. Three local modes (mock / proxy / direct): [`docs/DEPLOYMENT.md` §8](docs/DEPLOYMENT.md#8-local-development-three-ways-to-run). |
 
-All three are read only in `src/config/env.ts`. Vite bakes them in at build time: restart `npm run dev` or rebuild after a change. If the fake API fails to start, the app logs the error to the console and still renders.
+The first three are read only in `src/config/env.ts` (`VITE_DEV_PROXY_TARGET` only in `vite.config.ts`). Vite bakes them in at build time: restart `npm run dev` or rebuild after a change. If the fake API fails to start, the app logs the error to the console and still renders.
 
 ## Deploy (Vercel)
 
@@ -66,7 +67,7 @@ environment variables for Production and Preview, and deploy. `vercel.json` hold
 rewrite (deep links such as `/verify/<id>` and page refreshes work), cache headers and security headers.
 
 - **Demo mode:** `VITE_USE_MOCKS=true`, no API URL needed.
-- **Real backend:** `VITE_USE_MOCKS=false` + `VITE_API_BASE_URL=https://api.<backend-domain>/api` (+ `VITE_PUBLIC_APP_URL`), then **redeploy** — env vars are baked in at build time.
+- **Real backend:** `VITE_USE_MOCKS=false` + `VITE_API_BASE_URL=https://api.<backend-domain>` (no `/api`; + `VITE_PUBLIC_APP_URL`), then **redeploy** — env vars are baked in at build time.
 - The backend must allow CORS from the Vercel domains and expose `Content-Disposition`.
 
 Full steps, the env var table, backend requirements, the optional `/api` proxy and a post-deploy checklist:
@@ -356,7 +357,7 @@ All rows: frontend built against the mock API. They still need checking against 
 
 ## Routes
 
-From `src/routes/router.tsx`. Every route below is built; `PlaceholderPage` ("Coming soon") stays available for future screens. Role pages and the public verify page load on demand (`React.lazy`, see `src/lib/lazyPage.tsx`); any unknown path shows the in-app **Page not found**. Known gap (since Epic 1): after a logged-out deep link and sign-in, you land on your dashboard rather than the original page, because `GuestOnly` on `/login` redirects first.
+From `src/routes/router.tsx`. Every route below is built; `PlaceholderPage` ("Coming soon") stays available for future screens. Role pages and the public verify page load on demand (`React.lazy`, see `src/lib/lazyPage.tsx`); any unknown path shows the in-app **Page not found**. After a logged-out deep link and sign-in you go back to that page when your role can open it, otherwise to your dashboard (`src/auth/returnTo.ts`).
 
 | Route | Who | State |
 |---|---|---|
@@ -422,7 +423,7 @@ src/
 - `RequireAuth` sends logged-out users to `/login`.
 - `RequirePasswordChanged` sends users with a temporary password to `/change-password`.
 - `RequireRole` sends the wrong role to `/403`.
-- `GuestOnly` sends logged-in users away from login and forgot password, to their dashboard (or `/change-password` if they still need it).
+- `GuestOnly` sends logged-in users away from login and forgot password: to the page they had opened (RequireAuth's `from`, or a `?next=` link) when it is an internal path inside their own area, otherwise to their dashboard (or `/change-password` first if they still need it). Only paths starting with a single `/` are accepted (no `//`, `\`, full URLs or control characters), so `/login?next=` can't redirect to another site. See `src/auth/returnTo.ts`.
 - A 401 from the API logs the user out. A `FORCE_PASSWORD_CHANGE` error sends them to change the password.
 
 **API client** (`src/api/client.ts`)
