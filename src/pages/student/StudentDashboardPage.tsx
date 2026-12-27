@@ -1,13 +1,14 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, Award, BookOpen, CalendarCheck, CheckCircle2, FolderKanban, Layers, Lock, PlayCircle } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarCheck, CheckCircle2, FolderKanban, Layers, Lock, PlayCircle } from "lucide-react";
 import { useEnrollments, useStudentSummary } from "@/api/student";
 import { studentLabel, useStudentTests } from "@/api/tests";
 import { useAuth } from "@/auth/useAuth";
-import type { CertificateInfo, CertificateStatus, Enrollment } from "@/types/learning";
+import type { Enrollment } from "@/types/learning";
 import type { StudentTest } from "@/types/tests";
 import { formatDate } from "@/lib/catalog";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/badge";
+import { StudentCertificates } from "@/components/certification/StudentCertificates";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
@@ -109,17 +110,8 @@ export function StudentDashboardPage() {
           </Card>
         </section>
 
-        {/* ELAM-209: certificate status */}
-        <section aria-labelledby="certs-heading">
-          <SectionTitle><span id="certs-heading">Certificates</span></SectionTitle>
-          <Card>
-            {summary.isLoading ? <ListSkeleton label="Loading certificates…" />
-              : summary.isError ? <SectionError title="Couldn't load your certificates" error={summary.error} onRetry={() => summary.refetch()} />
-              : s?.certificates === undefined ? <EmptyState title="Certificate status is not available yet" />
-              : s.certificates.length === 0 ? <EmptyState title="No certificates yet" description="Certificates appear here when a batch finishes." />
-              : <ul className="divide-y" aria-label="Certificates">{s.certificates.map((c) => <CertificateItem key={c.batch_code} c={c} />)}</ul>}
-          </Card>
-        </section>
+        {/* ELAM-209 / ELAM-31 (Epic 5): certificates, batch by batch, from each enrollment's `certificate` */}
+        <StudentCertificates enrollments={enrollments} />
       </div>
     </div>
   );
@@ -184,28 +176,6 @@ function TestItem({ t }: { t: StudentTest }) {
         </Button>
       </div>
       <TestStatusCard info={t} compact />
-    </li>
-  );
-}
-
-const CERT_STATUS: Record<CertificateStatus, { label: string; variant: "success" | "destructive" | "warning" }> = {
-  ELIGIBLE: { label: "Eligible", variant: "success" },
-  NOT_ELIGIBLE: { label: "Not eligible", variant: "destructive" },
-  PENDING: { label: "Pending", variant: "warning" },
-};
-
-function CertificateItem({ c }: { c: CertificateInfo }) {
-  const st = CERT_STATUS[c.status] ?? CERT_STATUS.PENDING;
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-2 p-4" data-testid="certificate-item">
-      <div className="flex min-w-0 items-center gap-2">
-        <Award className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <div className="min-w-0">
-          <p className="font-mono text-sm font-medium">{c.batch_code}</p>
-          {c.program_name && <p className="text-xs text-muted-foreground">{c.program_name}</p>}
-        </div>
-      </div>
-      <Badge variant={st.variant}>{st.label}</Badge>
     </li>
   );
 }
