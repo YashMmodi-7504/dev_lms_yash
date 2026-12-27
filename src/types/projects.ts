@@ -23,13 +23,21 @@ export interface BatchProjectFields {
   /** ISO date-time. */
   project_deadline?: string | null;
   project_rules?: ProjectRules | null;
+  /**
+   * Trainer permission for Solo inside a BOTH program (assumed, API_CONTRACT §2.16). Default false.
+   * Only meaningful when the program's mode is BOTH; SOLO and TEAM programs ignore it.
+   */
+  allow_solo?: boolean | null;
+  /** Students already registered Solo in this batch (trainer view only, assumed). */
+  solo_participant_count?: number | null;
 }
 
-/** Body of PATCH /api/batches/:id/project-config (ELAM-295) — exactly these three fields. */
+/** Body of PATCH /api/batches/:id/project-config (ELAM-295). `allow_solo` is sent only when the program mode is BOTH. */
 export interface ProjectConfigInput {
   project_title: string;
   project_brief: string;
   project_deadline: string;
+  allow_solo?: boolean;
 }
 
 // ---------- Participation (ELAM-27) ----------
@@ -49,8 +57,20 @@ export interface Team {
   members: TeamMember[];
 }
 
+/**
+ * What the student may choose, as the backend decides it (assumed, API_CONTRACT §2.16):
+ * solo_allowed = mode == SOLO || (mode == BOTH && allow_solo). The frontend never works this out itself
+ * unless the flags are missing — see getParticipationOptions() in api/projects.ts.
+ */
+export interface ParticipationInfo {
+  project_mode?: ProjectMode | null;
+  allow_solo?: boolean | null;
+  solo_allowed?: boolean | null;
+  team_allowed?: boolean | null;
+}
+
 /** GET /api/batches/:id/my-team (assumed). mode null = not registered yet. */
-export interface MyTeam {
+export interface MyTeam extends ParticipationInfo {
   mode: "TEAM" | "SOLO" | null;
   team?: Team | null;
 }

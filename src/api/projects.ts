@@ -3,7 +3,8 @@ import { api, ApiError, http } from "./client";
 import type { EntityId } from "@/types/admin";
 import type { LearningBatch } from "@/types/learning";
 import type {
-  AvailableStudent, MySubmission, MyTeam, ProjectConfigInput, ReviewInput, SubmissionDetail, SubmissionListItem, Team,
+  AvailableStudent, MySubmission, MyTeam, ParticipationInfo, ProjectConfigInput, ProjectRules, ReviewInput, SubmissionDetail,
+  SubmissionListItem, Team,
 } from "@/types/projects";
 import { downloadBlob } from "@/lib/download";
 
@@ -54,7 +55,36 @@ export const ProjectError = {
   NOT_LATEST_VERSION: "NOT_LATEST_VERSION",
   BATCH_CLOSED: "BATCH_CLOSED",
   NOT_REGISTERED: "NOT_REGISTERED",
+  /** Assumed (API_CONTRACT question 97): allow_solo sent for a program whose mode isn't BOTH. */
+  SOLO_SETTING_LOCKED: "SOLO_SETTING_LOCKED",
 } as const;
+
+/** The message shown when Solo was turned off by the trainer after the page loaded. */
+export const SOLO_TURNED_OFF = "Your trainer has turned off Solo participation for this batch";
+
+export interface ParticipationOptions {
+  /** The student may register Solo. */
+  solo: boolean;
+  /** The student may create or join a team. */
+  team: boolean;
+  /** BOTH program where Solo is closed (the trainer hasn't allowed it): show the quiet note. */
+  soloOffByTrainer: boolean;
+}
+
+/**
+ * The ONE place the frontend reads who may go Solo or form a team (trainer Solo permission, API_CONTRACT §2.16).
+ * Uses the backend's `solo_allowed` / `team_allowed` when sent. If the backend hasn't been updated yet and they're
+ * missing, falls back to the program mode plus the batch's `allow_solo` (see API_CONTRACT question 96) — the same
+ * rule the backend is expected to apply. A missing `allow_solo` counts as false (the agreed default, question 95).
+ */
+export function getParticipationOptions(rules: ProjectRules | null | undefined, info?: ParticipationInfo | null): ParticipationOptions {
+  const mode = info?.project_mode ?? rules?.project_mode ?? null;
+  const solo = typeof info?.solo_allowed === "boolean"
+    ? info.solo_allowed
+    : mode === "SOLO" || (mode === "BOTH" && info?.allow_solo === true);
+  const team = typeof info?.team_allowed === "boolean" ? info.team_allowed : mode === "TEAM" || mode === "BOTH";
+  return { solo, team, soloOffByTrainer: mode === "BOTH" && !solo };
+}
 
 /** Plain-language title and message for an Epic 4 error. Never shows a raw code. */
 export function explainProjectError(err: unknown): { title: string; message: string } {
@@ -65,7 +95,8 @@ export function explainProjectError(err: unknown): { title: string; message: str
     case ProjectError.ALREADY_IN_TEAM: return { title: "Already registered", message: "You or a student you picked is already in a team or participating solo. Refresh the list and try again." };
     case ProjectError.STUDENT_NOT_IN_BATCH: return { title: "Student not in this batch", message: "Only students from this batch can join your team." };
     case ProjectError.TEAM_SIZE_EXCEEDED: return { title: "Too many members", message: "That's more members than this program allows, counting you as the leader." };
-    case ProjectError.SOLO_NOT_ALLOWED: return { title: "Solo isn't allowed", message: "This program only allows teams. Create a team instead." };
+    case ProjectError.SOLO_NOT_ALLOWED: return { title: "Solo isn't allowed", message: "Solo participation isn't open for this batch. Create a team instead." };
+    case ProjectError.SOLO_SETTING_LOCKED: return { title: "Solo is set by the program", message: "This program's project mode decides solo participation, so it can't be changed for this batch." };
     case ProjectError.TEAM_NOT_ALLOWED: return { title: "Teams aren't allowed", message: "This program only allows solo participation." };
     case ProjectError.NOT_TEAM_LEADER: return { title: "Only the Team Leader can do this", message: "Ask your Team Leader to make the change or submit." };
     case ProjectError.CANNOT_REMOVE_LEADER: return { title: "You can't remove yourself", message: "The Team Leader stays in the team." };
@@ -110,9 +141,17 @@ export function useSaveProjectConfig(batchId: EntityId) {
           project_brief: res.project_brief ?? null,
           project_deadline: res.project_deadline ?? null,
           project_rules: res.project_rules ?? b.project_rules,
+          allow_solo: res.allow_solo ?? b.allow_solo ?? null,
+          solo_participant_count: res.solo_participant_count ?? b.solo_participant_count ?? null,
         } : b)),
       );
-      return qc.invalidateQueries({ queryKey: projectKeys.trainerBatches });
+      // The Solo permission changes what students of this batch can choose.
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: projectKeys.trainerBatches }),
+        qc.invalidateQueries({ queryKey: projectKeys.myTeam(batchId) }),
+        qc.invalidateQueries({ queryKey: projectKeys.available(batchId) }),
+        qc.invalidateQueries({ queryKey: projectKeys.enrollments }),
+      ]);
     },
   });
 }

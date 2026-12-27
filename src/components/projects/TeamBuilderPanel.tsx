@@ -1,8 +1,11 @@
 import { useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Copy, Crown, Loader2, Search, UserMinus, Users, User as UserIcon } from "lucide-react";
+import { AlertTriangle, Check, Copy, Crown, Info, Loader2, Search, UserMinus, Users, User as UserIcon } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { ApiError } from "@/api/client";
 import {
-  explainProjectError, useAvailableStudents, useCreateTeam, useRegisterSolo, useRemoveMember, withPlainMessage,
+  explainProjectError, getParticipationOptions, ProjectError, projectKeys, SOLO_TURNED_OFF, useAvailableStudents, useCreateTeam,
+  useRegisterSolo, useRemoveMember, withPlainMessage, type ParticipationOptions,
 } from "@/api/projects";
 import type { EntityId } from "@/types/admin";
 import type { MyTeam, ProjectRules, Team, TeamMember } from "@/types/projects";
@@ -17,7 +20,10 @@ import { cn } from "@/lib/utils";
 
 /**
  * ELAM-27 · T40 — Team or solo participation (ELAM-76, 77, 303–308; API ELAM-26).
- * The program's mode decides what shows: SOLO → only "Participate solo"; TEAM → only the team builder; BOTH → a choice.
+ * What shows comes from getParticipationOptions() (the server's solo_allowed / team_allowed — trainer Solo permission,
+ * API_CONTRACT §2.16): Solo only → "Participate solo"; Team only → the team builder (plus a quiet note when the
+ * program allows both but the trainer hasn't opened Solo); both → a choice. A student already registered Solo always
+ * keeps the Solo view, even if the trainer later turns Solo off.
  * The server has the final say on every rule (team size, who is free, deadlines); errors are shown in plain words.
  */
 export function TeamBuilderPanel({
@@ -52,15 +58,31 @@ export function TeamBuilderPanel({
       </Alert>
     );
   }
-  return <Register batchId={batchId} rules={rules} />;
+  return <Register batchId={batchId} rules={rules} options={getParticipationOptions(rules, myTeam)} />;
 }
 
-function Register({ batchId, rules }: { batchId: EntityId; rules: ProjectRules }) {
-  const [choice, setChoice] = useState<"SOLO" | "TEAM">(rules.project_mode === "SOLO" ? "SOLO" : "TEAM");
-  const mode = rules.project_mode === "BOTH" ? choice : rules.project_mode;
+function Register({ batchId, rules, options }: { batchId: EntityId; rules: ProjectRules; options: ParticipationOptions }) {
+  const [choice, setChoice] = useState<"SOLO" | "TEAM">(options.team ? "TEAM" : "SOLO");
+  const both = options.solo && options.team;
+  const mode = both ? choice : options.solo ? "SOLO" : "TEAM";
+  if (!options.solo && !options.team) {
+    return (
+      <Alert data-testid="participation-unavailable">
+        <Info />
+        <AlertTitle>Registration isn't open</AlertTitle>
+        <AlertDescription>Neither solo nor team participation is open for this batch right now. Talk to your trainer.</AlertDescription>
+      </Alert>
+    );
+  }
   return (
     <div className="space-y-4">
-      {rules.project_mode === "BOTH" && (
+      {options.soloOffByTrainer && options.team && (
+        <div className="flex items-start gap-2 rounded-md bg-muted/50 p-3 text-sm text-muted-foreground" data-testid="solo-off-note">
+          <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>Solo participation isn't enabled for this batch. Talk to your trainer if you need to work alone.</p>
+        </div>
+      )}
+      {both && (
         <div className="space-y-1.5">
           <p className="text-sm font-medium" id="mode-choice-label">How do you want to take part?</p>
           <Segmented
@@ -71,14 +93,30 @@ function Register({ batchId, rules }: { batchId: EntityId; rules: ProjectRules }
           />
         </div>
       )}
-      {mode === "SOLO" ? <SoloRegister batchId={batchId} /> : <TeamCreate batchId={batchId} maxSize={rules.max_team_size} />}
+      {mode === "SOLO" ? <SoloRegister batchId={batchId} trainerControlled={rules.project_mode === "BOTH"} /> : <TeamCreate batchId={batchId} maxSize={rules.max_team_size} />}
     </div>
   );
 }
 
-function SoloRegister({ batchId }: { batchId: EntityId }) {
+/** `trainerControlled`: a BOTH program, where the trainer opens or closes Solo (so a refusal means they turned it off). */
+function SoloRegister({ batchId, trainerControlled }: { batchId: EntityId; trainerControlled: boolean }) {
   const [open, setOpen] = useState(false);
   const solo = useRegisterSolo(batchId);
+  const qc = useQueryClient();
+  const register = async () => {
+    try {
+      return await solo.mutateAsync(undefined);
+    } catch (e) {
+      // The trainer turned Solo off after this page loaded: say so, reload what the student may choose, close the dialog.
+      if (trainerControlled && e instanceof ApiError && e.code === ProjectError.SOLO_NOT_ALLOWED) {
+        setOpen(false);
+        toast.error(SOLO_TURNED_OFF);
+        void qc.invalidateQueries({ queryKey: projectKeys.myTeam(batchId) });
+        void qc.invalidateQueries({ queryKey: projectKeys.enrollments });
+      }
+      return withPlainMessage(e);
+    }
+  };
   return (
     <div className="space-y-3 rounded-lg border p-4" data-testid="solo-option">
       <div>
@@ -95,7 +133,7 @@ function SoloRegister({ batchId }: { batchId: EntityId }) {
         description={<p>You'll work on this project on your own. You won't be able to join or create a team afterwards.</p>}
         confirmLabel="Yes, participate solo"
         entityLabel="project"
-        onConfirm={() => solo.mutateAsync(undefined).catch(withPlainMessage)}
+        onConfirm={register}
         successMessage="You're registered solo"
       />
     </div>
