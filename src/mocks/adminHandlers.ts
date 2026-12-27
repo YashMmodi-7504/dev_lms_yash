@@ -48,6 +48,8 @@ import { deactivatedEmails, mockFailing } from "./sharedState";
  * batches at KIT, S4F-2025-008 (certificate PDFs generating) and S4F-2025-009 (certificates issued), both taught by
  * Arjun Patel. That gives her one closed batch per certificate status (see certificatesHandlers.ts). Batches now carry
  * can_close / close_blocked_reason / closed_at (assumed); POST /api/admin/batches/:id/close is in certificatesHandlers.ts.
+ * Trainer Solo permission: S4FA-2026-002 (Meera Iyer, S4F Advanced = BOTH, 8 students, not Priya) has Solo turned off,
+ * while S4FA-2026-001 has it on (see projectsHandlers.ts).
  * Batch FDP-2024-001 uses an archived program and institution, an unpublished course and an inactive
  * trainer, so its edit form shows each current pick marked "(archived)", "(unpublished)" or "(inactive)".
  *
@@ -208,6 +210,8 @@ const enrolled = new Map<string, Set<number>>([
   // Epic 5: two past S4F batches at KIT, so Priya has one closed batch per certificate status.
   ["108", new Set([3, ...range(125, 138)])], // 15 — certificate PDFs still generating (Priya: ELIGIBLE)
   ["109", new Set([3, ...range(130, 144)])], // 16 — certificates issued (Priya: ISSUED)
+  // Trainer Solo permission: Meera Iyer's BOTH batch with Solo still off (Priya isn't in it).
+  ["110", new Set(range(120, 128))], // 8
 ]);
 const enrolledIn = (batchId: unknown) => {
   const key = String(batchId);
@@ -239,6 +243,8 @@ const batches: MockBatch[] = [
   // Epic 5: past batches with Arjun Patel (inactive now) at KIT, for the certificate statuses (see certificatesHandlers.ts).
   { id: 108, batch_code: "S4F-2025-008", program_id: 1, institution_id: 5, course_id: 1, trainer_id: 11, start_date: "2025-09-01", end_date: "2025-12-19", status: "CLOSED", student_count: 15, certificates_generating: true, closed_at: "2025-12-22T10:00:00.000Z" },
   { id: 109, batch_code: "S4F-2025-009", program_id: 1, institution_id: 5, course_id: 1, trainer_id: 11, start_date: "2025-10-06", end_date: "2026-01-30", status: "CLOSED", student_count: 16, certificates_generating: false, closed_at: "2026-02-02T10:00:00.000Z" },
+  // Trainer Solo permission: a second BOTH batch (S4F Advanced) taught by Meera Iyer, Solo not allowed yet (projectsHandlers.ts).
+  { id: 110, batch_code: "S4FA-2026-002", program_id: 2, institution_id: 1, course_id: 1, trainer_id: 10, start_date: "2026-12-01", end_date: "2027-04-30", status: "ACTIVE", student_count: 8, certificates_generating: false },
 ];
 // student_count is derived from the enrolment sets, never typed in by hand.
 for (const b of batches) b.student_count = enrolledIn(b.id).size;

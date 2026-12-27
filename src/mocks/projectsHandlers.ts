@@ -5,12 +5,21 @@ import { mockFailing } from "./sharedState";
 /**
  * In-browser fake API for Epic 4 (ELAM-4, capstone project). Frontend testing only — not backend code.
  * Built on the admin seed (same programs, batches, students and enrolments). Like the tests mock, state is kept in
- * sessionStorage (`edunet.mock.projects.v1`), so a refresh — or logging out and in as another role in the same tab —
- * keeps it. To start over: sessionStorage.removeItem("edunet.mock.projects.v1") and reload.
+ * sessionStorage (`edunet.mock.projects.v2`), so a refresh — or logging out and in as another role in the same tab —
+ * keeps it. To start over: sessionStorage.removeItem("edunet.mock.projects.v2") and reload.
+ *
+ * Trainer Solo permission (API_CONTRACT §2.16): each batch has `allow_solo` (default false). Students may register
+ * Solo only when solo_allowed = mode == SOLO || (mode == BOTH && allow_solo) — computed here, never in the UI.
+ *   S4FA-2026-001 (Ravi, BOTH): allow_solo ON, two students already Solo (114, 117).
+ *   S4FA-2026-002 (Meera Iyer, BOTH): allow_solo OFF, configured, nobody registered yet.
+ *   AICTE-2025-004 → SOLO program; S4F-2026-001 / S4F-2026-003 → TEAM program (no switch; PATCH with allow_solo → 422).
+ *   PATCH saves allow_solo only for the batch's trainer (403 otherwise) and only in a BOTH program
+ *   (422 SOLO_SETTING_LOCKED). POST /solo when Solo isn't allowed → 403 SOLO_NOT_ALLOWED (409 in a TEAM-only program,
+ *   as in Epic 4). Turning Solo off keeps students who are already Solo; only new registrations are blocked.
  *
  * Project rules come from the program (project_mode, max_team_size including the leader, project_required):
- *   Skills4Future Foundation (S4F-2026-001, S4F-2026-003) → TEAM, max 3; Skills4Future Advanced (S4FA-2026-001) → BOTH,
- *   max 3; AICTE Green Skills (AICTE-2025-004, closed) → SOLO.
+ *   Skills4Future Foundation (S4F-2026-001, S4F-2026-003) → TEAM, max 3; Skills4Future Advanced (S4FA-2026-001,
+ *   S4FA-2026-002) → BOTH, max 3; AICTE Green Skills (AICTE-2025-004, closed) → SOLO.
  *
  * Configuration (PATCH /batches/:id/project-config; the saved values ride on GET /trainer/batches and GET /student/enrollments):
  *   S4F-2026-001 configured (deadline 20 Apr 2026, already passed); S4F-2026-003 NOT configured; S4FA-2026-001 configured
@@ -59,6 +68,8 @@ interface MVersion {
 interface MSub { id: number; batch_id: number; team_id?: number; student_id?: number; versions: MVersion[] }
 interface State {
   configs: Record<string, Config>;
+  /** Trainer Solo permission per batch (missing = false). */
+  allowSolo: Record<string, boolean>;
   teams: MTeam[];
   solos: { batch_id: number; student_id: number }[];
   subs: MSub[];
@@ -66,7 +77,7 @@ interface State {
   nextId: number;
 }
 
-const STORE = "edunet.mock.projects.v1";
+const STORE = "edunet.mock.projects.v2";
 const MAX_BYTES = 20 * 1024 * 1024;
 const EXTENSIONS = ["pdf", "ppt", "ipynb", "py", "zip"];
 const REPO = /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]+\/?$/;
@@ -92,7 +103,14 @@ function initial(): State {
         brief: "Audit energy, water and waste on your campus and propose three measurable improvements.",
         deadline: "2025-10-20T12:30:00.000Z",
       },
+      // Solo-permission seed: Meera Iyer's BOTH batch, Solo still off.
+      "110": {
+        title: "Smart irrigation planner",
+        brief: "Design a low-cost soil-moisture monitor and a weekly watering plan for a small farm plot.\n\nSubmit your code or notebook (or a GitHub repository) and a one-page summary of the water saved.",
+        deadline: "2027-04-15T12:30:00.000Z",
+      },
     },
+    allowSolo: { "107": true, "110": false },
     teams: [
       { id: 501, batch_id: 101, team_code: "S4F-T-0001", leader_id: 100, member_ids: [100, 3, 101] },
       { id: 502, batch_id: 101, team_code: "S4F-T-0002", leader_id: 102, member_ids: [102, 103] },
@@ -146,6 +164,18 @@ const rulesOf = (b: SeedBatch) => {
   const p = programOf(b);
   return { project_mode: p?.project_mode ?? "SOLO", max_team_size: p?.max_team_size ?? null, project_required: p?.project_required ?? false };
 };
+/** The backend rule (assumed, API_CONTRACT §2.16). The frontend reads the result; it never works it out itself. */
+const allowSoloOf = (b: SeedBatch) => state.allowSolo[String(b.id)] === true;
+const participationOf = (b: SeedBatch) => {
+  const mode = rulesOf(b).project_mode;
+  return {
+    project_mode: mode,
+    allow_solo: mode === "BOTH" ? allowSoloOf(b) : false,
+    solo_allowed: mode === "SOLO" || (mode === "BOTH" && allowSoloOf(b)),
+    team_allowed: mode === "TEAM" || mode === "BOTH",
+  };
+};
+const soloCountOf = (b: SeedBatch) => state.solos.filter((s) => same(s.batch_id, b.id)).length;
 const deadlinePassed = (b: SeedBatch) => {
   const c = state.configs[String(b.id)];
   return !!c && Date.parse(c.deadline) < Date.now();
@@ -164,14 +194,19 @@ export function projectOutcome(b: SeedBatch, studentId: number) {
   return { configured: !!state.configs[String(b.id)], status: sub ? latest(sub).status : null };
 }
 
-/** Project fields carried by the batch on GET /trainer/batches and GET /student/enrollments (used by learningHandlers.ts). */
-export function projectFieldsFor(b: SeedBatch) {
+/**
+ * Project fields carried by the batch on GET /trainer/batches and GET /student/enrollments (used by learningHandlers.ts).
+ * `forTrainer` adds solo_participant_count (trainer view only).
+ */
+export function projectFieldsFor(b: SeedBatch, forTrainer = false) {
   const c = state.configs[String(b.id)];
   return {
     project_title: c?.title ?? null,
     project_brief: c?.brief ?? null,
     project_deadline: c?.deadline ?? null,
     project_rules: rulesOf(b),
+    allow_solo: participationOf(b).allow_solo,
+    ...(forTrainer ? { solo_participant_count: soloCountOf(b) } : {}),
   };
 }
 
@@ -366,6 +401,7 @@ export const projectsHandlers = [
     else if (brief.length > 5000) fields.project_brief = "Keep the brief under 5,000 characters.";
     const at = Date.parse(deadline);
     if (!deadline || !Number.isFinite(at)) fields.project_deadline = "Choose the submission deadline.";
+    if ("allow_solo" in body && typeof body.allow_solo !== "boolean") fields.allow_solo = "Choose on or off.";
     if (Object.keys(fields).length) return fail(400, "VALIDATION_ERROR", Object.values(fields)[0], { fields });
     const start = new Date(`${b.start_date}T00:00:00`).getTime();
     const end = new Date(`${b.end_date}T23:59:59.999`).getTime();
@@ -374,16 +410,20 @@ export const projectsHandlers = [
         fields: { project_deadline: "The deadline must fall within the batch dates." }, start_date: b.start_date, end_date: b.end_date,
       });
     }
+    if (typeof body.allow_solo === "boolean" && rulesOf(b).project_mode !== "BOTH") {
+      return fail(422, "SOLO_SETTING_LOCKED", "This program's project mode decides solo participation.", { project_mode: rulesOf(b).project_mode });
+    }
     state.configs[String(b.id)] = { title, brief, deadline: new Date(at).toISOString() };
+    if (typeof body.allow_solo === "boolean") state.allowSolo[String(b.id)] = body.allow_solo;
     persist();
-    return ok({ id: b.id, ...projectFieldsFor(b) });
+    return ok({ id: b.id, ...projectFieldsFor(b, true) });
   }, 500)),
 
   // ===== ELAM-307 participation =====
   http.get("*/api/batches/:id/my-team", as("STUDENT", "my-team", ({ me, params }) => {
     const b = studentBatch(me, params.id);
     if (b instanceof Response) return b;
-    return ok(myTeamOut(b.id, me.id));
+    return ok({ ...myTeamOut(b.id, me.id), ...participationOf(b) });
   })),
 
   http.get("*/api/batches/:id/available-students", as("STUDENT", "available-students", ({ me, params }) => {
@@ -429,6 +469,7 @@ export const projectsHandlers = [
     if (rulesOf(b).project_mode === "TEAM") return fail(409, "SOLO_NOT_ALLOWED", "This program only allows teams.");
     const guard = participationGuard(b, me);
     if (guard) return guard;
+    if (!participationOf(b).solo_allowed) return fail(403, "SOLO_NOT_ALLOWED", "Your trainer hasn't allowed solo participation for this batch.");
     state.solos.push({ batch_id: Number(b.id), student_id: me.id });
     persist();
     return ok({ mode: "SOLO", team: null }, 201);
