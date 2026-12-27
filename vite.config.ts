@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { defineConfig, loadEnv, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -30,14 +30,40 @@ function dropMockWorker(useMocks: boolean): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+/**
+ * Dev server only (`npm run dev`): forwards /api to VITE_DEV_PROXY_TARGET so the local app can use a real backend whose
+ * CORS list doesn't include localhost. Origin and Referer are removed, so the backend sees a server-to-server request and
+ * CORS doesn't apply. Response headers (Content-Disposition included) pass through unchanged. Only the dev server gets
+ * it: `vite build` has no server, and `vite preview` (which would otherwise inherit server.proxy) is excluded below, so
+ * it has no effect on builds or Vercel.
+ */
+function devApiProxy(target: string | undefined): Record<string, ProxyOptions> | undefined {
+  const t = target?.trim();
+  if (!t) return undefined;
+  return {
+    "/api": {
+      target: t,
+      changeOrigin: true,
+      secure: true,
+      configure: (proxy) => {
+        proxy.on("proxyReq", (req) => {
+          req.removeHeader("origin");
+          req.removeHeader("referer");
+        });
+      },
+    },
+  };
+}
+
+export default defineConfig(({ mode, command, isPreview }) => {
+  const fileEnv = loadEnv(mode, process.cwd(), "VITE_");
   // Same rule as src/config/env.ts: only the exact string "true" turns the mock API on.
-  const useMocks = loadEnv(mode, process.cwd(), "VITE_").VITE_USE_MOCKS === "true";
+  const useMocks = fileEnv.VITE_USE_MOCKS === "true";
   return {
     base: "/",
     plugins: [react(), tailwindcss(), dropMockWorker(useMocks)],
     resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
-    server: { port: 5173 },
+    server: { port: 5173, proxy: command === "serve" && !isPreview ? devApiProxy(fileEnv.VITE_DEV_PROXY_TARGET) : undefined },
     build: {
       rollupOptions: {
         output: {
