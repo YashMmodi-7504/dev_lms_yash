@@ -3,7 +3,8 @@ import { Award, CalendarCheck, ClipboardList, GraduationCap, Layers, Users, type
 import type { Report } from "@/types/reports";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { pct, SummaryCard } from "@/components/learning/shared";
+import { SummaryCard } from "@/components/learning/shared";
+import { reportPct as pct } from "@/api/reports";
 
 /**
  * ELAM-179 — the six report metrics, shared by the dashboard (/admin) and the reports page (/admin/reports).
