@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 
 /** Shared pieces for the Epic 3 assessment screens (ELAM-192, 194, 195, 196). */
 
-const dateTimeFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const dateTimeFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 /** "24 Dec 2026, 10:00 am", or "—" for a missing or bad date. */
 export const when = (iso: string | null | undefined) => {
   if (!iso) return "—";

@@ -3,21 +3,31 @@ import { Link, useNavigate } from "react-router-dom";
 import { Plus, Search, X } from "lucide-react";
 import { useBatches, useDeleteBatch } from "@/api/admin";
 import type { Batch, BatchStatus } from "@/types/admin";
-import { formatDate } from "@/lib/catalog";
+import { formatDate, isEndedNotClosed } from "@/lib/catalog";
 import { ConfirmActionDialog } from "@/components/admin/ConfirmActionDialog";
 import { RowActions } from "@/components/admin/RowActions";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BatchStatusPill } from "@/components/learning/shared";
 import { BatchCreatorModal } from "./BatchCreatorModal";
 
-export const BatchStatusBadge = ({ status }: { status: BatchStatus }) =>
-  status === "ACTIVE" ? <Badge variant="success">Active</Badge> : <Badge variant="muted">Closed</Badge>;
+/** The server's status, plus the "Ended — ready to close" hint when an active batch's end date has passed (IST). */
+export const BatchStatusBadge = ({ batch }: { batch: Pick<Batch, "status" | "end_date"> }) => <BatchStatusPill status={batch.status} endDate={batch.end_date} />;
+
+export const CLOSED_BATCH_REASON = "Closed batches can't be changed";
+/** Edit / delete allowed: the server's can_edit / can_delete when sent, otherwise "not closed". */
+export const canEditBatch = (b: Batch) => b.can_edit ?? b.status !== "CLOSED";
+export const canDeleteBatch = (b: Batch) => b.can_delete ?? b.status !== "CLOSED";
+
+/** "Ended (not closed)": the server's ENDED status, or ACTIVE past its end date (display hint only). */
+type StatusFilter = "" | BatchStatus | "ENDED_NOT_CLOSED";
+const matchesStatus = (b: Batch, f: StatusFilter) =>
+  !f || (f === "ENDED_NOT_CLOSED" ? b.status === "ENDED" || isEndedNotClosed(b) : b.status === f);
 
 export const deleteBatchCopy = (b: Batch) => ({
   title: `Delete batch ${b.batch_code}?`,
@@ -37,7 +47,7 @@ export function BatchListPage() {
   const del = useDeleteBatch();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"" | BatchStatus>("");
+  const [status, setStatus] = useState<StatusFilter>("");
   const [program, setProgram] = useState("");
   const [form, setForm] = useState<{ open: boolean; batch?: Batch }>({ open: false });
   const [toDelete, setToDelete] = useState<Batch | null>(null);
@@ -45,7 +55,7 @@ export function BatchListPage() {
   const all = useMemo(() => data ?? [], [data]);
   const programNames = useMemo(() => [...new Set(all.map((b) => b.program_name))].sort(), [all]);
   const q = query.trim().toLowerCase();
-  const rows = all.filter((b) => (!q || haystack(b).includes(q)) && (!status || b.status === status) && (!program || b.program_name === program));
+  const rows = all.filter((b) => (!q || haystack(b).includes(q)) && matchesStatus(b, status) && (!program || b.program_name === program));
   const filtered = !!(q || status || program);
 
   const newButton = <Button onClick={() => setForm({ open: true })}><Plus aria-hidden="true" /> New batch</Button>;
@@ -60,10 +70,11 @@ export function BatchListPage() {
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search code, program, trainer…" aria-label="Search batches" className="pl-8" />
           </div>
-          <div className="w-[calc(50%-0.25rem)] sm:w-36">
-            <NativeSelect value={status} onChange={(e) => setStatus(e.target.value as "" | BatchStatus)} aria-label="Filter by status">
+          <div className="w-[calc(50%-0.25rem)] sm:w-44">
+            <NativeSelect value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label="Filter by status">
               <option value="">All statuses</option>
               <option value="ACTIVE">Active</option>
+              <option value="ENDED_NOT_CLOSED">Ended (not closed)</option>
               <option value="CLOSED">Closed</option>
             </NativeSelect>
           </div>
@@ -102,7 +113,7 @@ export function BatchListPage() {
                 <TableHead>Trainer</TableHead>
                 <TableHead>Start</TableHead>
                 <TableHead>End</TableHead>
-                <TableHead className="text-right">Students</TableHead>
+                <TableHead className="text-right">Enrolled</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead><span className="sr-only">Actions</span></TableHead>
               </TableRow>
@@ -120,13 +131,15 @@ export function BatchListPage() {
                   <TableCell className="whitespace-nowrap">{formatDate(b.start_date)}</TableCell>
                   <TableCell className="whitespace-nowrap">{formatDate(b.end_date)}</TableCell>
                   <TableCell className="text-right tabular-nums">{b.student_count}</TableCell>
-                  <TableCell><BatchStatusBadge status={b.status} /></TableCell>
+                  <TableCell className="min-w-24"><BatchStatusBadge batch={b} /></TableCell>
                   <TableCell>
+                    {/* Closed batches: Edit stays visible but disabled with the reason; Delete isn't offered. */}
                     <RowActions
                       name={b.batch_code}
                       onView={() => navigate(`/admin/batches/${b.id}`)}
                       onEdit={() => setForm({ open: true, batch: b })}
-                      onDelete={() => setToDelete(b)}
+                      editDisabledReason={canEditBatch(b) ? undefined : CLOSED_BATCH_REASON}
+                      onDelete={canDeleteBatch(b) ? () => setToDelete(b) : undefined}
                     />
                   </TableCell>
                 </TableRow>

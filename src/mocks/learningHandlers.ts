@@ -155,7 +155,7 @@ const extraMaterials = new Map<number, { type: "PDF" | "VIDEO_LINK"; url: string
 
 // ---------- course progress ----------
 /** Completed module ids per student. */
-const completions = new Map<number, Set<number>>([[3, new Set([11, 51, 52])]]);
+const completions = new Map<number, Set<number>>([[3, new Set([11, 51, 52, 71])]]);
 const completedBy = (studentId: number) => {
   if (!completions.has(studentId)) completions.set(studentId, new Set());
   return completions.get(studentId)!;
@@ -187,10 +187,10 @@ function seedSessions(batchId: number, list: [string, string][], mark: (studentI
 const sessions: Session[] = [
   // S4F-2026-001 (minimum 75%)
   ...seedSessions(101, [
-    ["2026-01-13", "Orientation and course overview"], ["2026-01-20", "What are green skills?"],
-    ["2026-01-27", "Energy and the environment"], ["2026-02-03", "Solar energy basics"],
-    ["2026-02-10", "Water conservation"], ["2026-02-17", "Waste management"],
-    ["2026-02-24", "Sustainable workplaces"], ["2026-03-03", "Capstone project kick-off"],
+    ["2026-10-13", "Orientation and course overview"], ["2026-10-20", "What are green skills?"],
+    ["2026-10-27", "Energy and the environment"], ["2026-11-03", "Solar energy basics"],
+    ["2026-11-10", "Water conservation"], ["2026-11-17", "Waste management"],
+    ["2026-11-24", "Sustainable workplaces"], ["2026-12-01", "Capstone project kick-off"],
   ], (id, i) => {
     if (id === 139 || id === 140) return null; // joined late, never marked → not evaluated
     if (id === 3) return i === 4 ? "ABSENT" : "PRESENT"; // Priya: 7 of 8 → 87.5%
@@ -216,7 +216,22 @@ const sessions: Session[] = [
     if (id === 3) return i === 0 ? "PRESENT" : "ABSENT"; // Priya: 1 of 4 → 25%
     return (id + i) % 5 === 0 ? "ABSENT" : "PRESENT";
   }),
+  // Demo fixes: final attendance for the batches that were already closed, so their cards and reports aren't empty.
+  // 12 weekly sessions from the batch's second week; each student attends a fixed share (no randomness).
+  ...pastSessions(103, "2025-08-11", (id) => 7 + ((id * 5) % 6)), // S4F-2025-007: 7–12 of 12
+  ...pastSessions(105, "2024-06-10", (id) => (id === 3 ? 11 : 6 + ((id * 7) % 7))), // FDP-2024-001: Priya 11 of 12
+  ...pastSessions(108, "2025-09-08", (id) => (id === 3 ? 11 : 8 + ((id * 3) % 5))), // S4F-2025-008: Priya 11 of 12
+  ...pastSessions(109, "2025-10-13", (id) => (id === 3 ? 11 : 6 + ((id * 11) % 7))), // S4F-2025-009: Priya 11 of 12
 ];
+
+/** 12 weekly sessions for a past batch from `first` (YYYY-MM-DD); `attended(studentId)` of them are PRESENT. */
+function pastSessions(batchId: number, first: string, attended: (studentId: number) => number) {
+  const TOPICS = ["Orientation", "Green skills basics", "Energy and the environment", "Solar energy", "Water conservation", "Waste management",
+    "Sustainable workplaces", "Field visit", "Project work", "Project review", "Revision", "Final assessment"];
+  const start = Date.parse(`${first}T00:00:00Z`);
+  const list = TOPICS.map((topic, i) => [new Date(start + i * 7 * 86_400_000).toISOString().slice(0, 10), topic] as [string, string]);
+  return seedSessions(batchId, list, (id, i) => (i < attended(id) ? "PRESENT" : "ABSENT"));
+}
 
 const sessionOut = (s: Session) => ({ id: s.id, batch_id: s.batch_id, date: s.date, topic: s.topic });
 const sessionDetail = (s: Session) => {

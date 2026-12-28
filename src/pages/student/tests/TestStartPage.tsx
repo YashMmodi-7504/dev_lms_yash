@@ -1,12 +1,12 @@
 import { Link, useParams } from "react-router-dom";
-import { BarChart3, CalendarClock, Clock, Info, PlayCircle } from "lucide-react";
+import { BarChart3, CalendarClock, Clock, Info, Lock, PlayCircle } from "lucide-react";
 import { useStudentTest } from "@/api/tests";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ListSkeleton, SectionError } from "@/components/learning/shared";
-import { StartAttemptButton } from "@/components/tests/StartAttemptButton";
+import { BATCH_CLOSED_MESSAGE, StartAttemptButton } from "@/components/tests/StartAttemptButton";
 import { TestStatusCard } from "@/components/tests/TestStatusCard";
 import { Fact, marksText, minutes, TestAccessState, when } from "@/components/tests/shared";
 
@@ -64,7 +64,14 @@ export function TestStartPage() {
           <Card className="h-fit">
             <CardContent className="space-y-4 pt-6">
               <TestStatusCard info={t} />
-              {t.in_progress_attempt_id !== undefined && t.in_progress_attempt_id !== null ? (
+              {t.batch.status === "CLOSED" ? (
+                // The server says the batch is closed (not worked out from dates): no Start, Resume or Retake.
+                <Alert data-testid="batch-closed-note">
+                  <Lock />
+                  <AlertTitle>This batch is closed</AlertTitle>
+                  <AlertDescription>{BATCH_CLOSED_MESSAGE.replace("This batch is closed. ", "")}</AlertDescription>
+                </Alert>
+              ) : t.in_progress_attempt_id !== undefined && t.in_progress_attempt_id !== null ? (
                 <div className="space-y-2">
                   <p className="text-sm">You have an attempt in progress. The timer is still running.</p>
                   <Button asChild data-testid="resume-test">

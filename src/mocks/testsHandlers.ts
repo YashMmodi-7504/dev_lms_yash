@@ -21,7 +21,12 @@ import { mockFailing } from "./sharedState";
  *   questions, or more than the bank holds → 400 INSUFFICIENT_BANK_QUESTIONS with details { required, selected?, available }.
  * - Student list items carry test_status (the test's status) and attempt_status (IN_PROGRESS / SUBMITTED / null);
  *   the browser maps those to Upcoming / Available / Ongoing / Completed / Closed (ELAM-275).
- * - Start is refused, in this order: TEST_NOT_OPEN, TEST_CLOSED, ATTEMPT_IN_PROGRESS (details.attempt_id),
+ * - Test windows sit inside the batch's dates (start 00:00 to end 23:59 IST): seed windows are clamped to them, and
+ *   POST /batches/:id/tests refuses a window outside them (400 VALIDATION_ERROR on open_at / close_at, assumed rule).
+ * - A closed batch (status CLOSED, set by closing it as Super Admin — the shared batch status, see sharedState.ts) is
+ *   read-only: start, autosave and submit return 409 BATCH_CLOSED before any other check, and student list items
+ *   carry batch.status so the page can say so.
+ * - Start is refused, in this order: BATCH_CLOSED, TEST_NOT_OPEN, TEST_CLOSED, ATTEMPT_IN_PROGRESS (details.attempt_id),
  *   ATTENDANCE_BELOW_REQUIREMENT (details.attendance_pct, min_attendance_pct; NOT_EVALUATED may start),
  *   TEST_ALREADY_PASSED, NO_ATTEMPTS_LEFT (details.attempts_used, max_attempts).
  *
@@ -39,7 +44,7 @@ import { mockFailing } from "./sharedState";
  *   submit     → POST /test-attempts/:id/submit returns 500
  * localStorage.mockQuickTestMinutes = "1" makes "Quick check" last 1 minute (any whole number of minutes works).
  *
- * Unlike the other mocks, tests and attempts are kept in sessionStorage ("edunet.mock.tests.v2"), so refreshing the page
+ * Unlike the other mocks, tests and attempts are kept in sessionStorage ("edunet.mock.tests.v3"), so refreshing the page
  * resumes the same attempt, as a real server would. Closing the tab (or a new browser context) starts from the seed again.
  */
 
@@ -119,10 +124,20 @@ const tests: MockTest[] = [];
 const attempts: MockAttempt[] = [];
 const findTest = (id: unknown) => tests.find((t) => same(t.id, id));
 
+/** A batch's dates as instants in IST: from its start day 00:00 to its end day 23:59:59. */
+export function batchWindow(b: Pick<SeedBatch, "start_date" | "end_date">) {
+  return { from: Date.parse(`${b.start_date}T00:00:00+05:30`), to: Date.parse(`${b.end_date}T23:59:59+05:30`) };
+}
+
 function addTest(batchId: number, title: string, n: number, duration: number, opensIn: number, closesIn: number, quick = false) {
+  // Seed windows are relative to today, then kept inside the batch's dates (a test never opens before the batch starts
+  // or closes after it ends).
+  const w = batchWindow(findBatch(batchId)!);
+  const opens = Math.min(Math.max(t0 + opensIn, w.from), w.to);
+  const closes = Math.max(Math.min(t0 + closesIn, w.to), opens);
   const t: MockTest = {
     id: ++nextTestId, batch_id: batchId, title, question_count: n, duration_minutes: duration,
-    opens_at: t0 + opensIn, closes_at: t0 + closesIn, question_ids: bankOf(batchId).slice(0, n).map((q) => q.id), quick,
+    opens_at: opens, closes_at: closes, question_ids: bankOf(batchId).slice(0, n).map((q) => q.id), quick,
   };
   tests.push(t);
   return t;
@@ -172,7 +187,7 @@ for (let id = 100; id <= 140; id++) {
 for (let id = 100; id <= 112; id++) seedAttempt(midterm, id, id % 3 === 0 ? 1 : 4, 7);
 
 // ---------- keep tests and attempts across a refresh (sessionStorage) ----------
-const STORE = "edunet.mock.tests.v2"; // v2: no drafts or is_published (ELAM-192 rework)
+const STORE = "edunet.mock.tests.v3"; // v3: windows inside batch dates (demo fixes); v2: no drafts or is_published
 type Stored = { tests: MockTest[]; attempts: (Omit<MockAttempt, "answers"> & { answers: [number, Option][] })[]; nextTestId: number; nextAttemptId: number };
 function persist() {
   try {
@@ -252,7 +267,7 @@ function studentView(t: MockTest, studentId: number) {
   const o = seed.batchOut(b);
   return {
     id: t.id, title: t.title,
-    batch: { id: b.id, batch_code: b.batch_code, program_name: o.program_name, course_title: o.course_title },
+    batch: { id: b.id, batch_code: b.batch_code, program_name: o.program_name, course_title: o.course_title, status: b.status },
     opens_at: iso(t.opens_at), closes_at: iso(t.closes_at), duration_minutes: durationOf(t), question_count: t.question_count,
     total_marks: t.total_marks ?? null, test_status: statusOf(t), attempt_status, pass_pct: pass, attempts_used: used, max_attempts: max, best_score_pct: best, passed,
     can_retake: done.length > 0 ? can_retake : false, retake_reason, in_progress_attempt_id: running?.id ?? null,
@@ -326,6 +341,8 @@ function readAnswers(a: MockAttempt, body: unknown): Map<number, Option> | null 
 }
 
 let autosaveFailures = 0;
+const batchClosed = () => fail(409, "BATCH_CLOSED", "This batch is closed, so tests can no longer be taken.");
+const batchOfAttempt = (a: MockAttempt) => findBatch(findTest(a.test_id)!.batch_id)!;
 
 // ---------- handlers ----------
 export const testsHandlers = [
@@ -355,6 +372,10 @@ export const testsHandlers = [
     else if (opens < Date.now() - 2 * MIN) fields.open_at = "The opening time can't be in the past.";
     if (!Number.isFinite(closes)) fields.close_at = "Closing time is required.";
     else if (Number.isFinite(opens) && closes <= opens) fields.close_at = "The closing time must be after the opening time.";
+    // Assumed rule (see API_CONTRACT): the window must sit inside the batch's dates.
+    const w = batchWindow(b);
+    if (!fields.open_at && Number.isFinite(opens) && opens < w.from) fields.open_at = `The test can't open before the batch starts (${b.start_date}).`;
+    if (!fields.close_at && Number.isFinite(closes) && closes > w.to) fields.close_at = `The test must close by the end of the batch (${b.end_date}).`;
 
     // Questions: the chosen ids win; question_count alone takes the first N of the bank.
     const bank = bankOf(b.id);
@@ -428,6 +449,7 @@ export const testsHandlers = [
     if (t instanceof Response) return t;
     if (mockFailing("test-start")) return serverError();
     const b = findBatch(t.batch_id)!;
+    if (b.status === "CLOSED") return batchClosed();
     const now = Date.now();
     if (now < t.opens_at) return fail(409, "TEST_NOT_OPEN", "This test hasn't opened yet.", { opens_at: iso(t.opens_at) });
     if (now > t.closes_at) return fail(409, "TEST_CLOSED", "This test has closed.");
@@ -465,6 +487,7 @@ export const testsHandlers = [
     if (mockFailing("autosave")) {
       if (autosaveFailures < 2) { autosaveFailures++; return serverError(); }
     } else autosaveFailures = 0;
+    if (batchOfAttempt(a).status === "CLOSED") return batchClosed();
     if (a.status !== "IN_PROGRESS") return fail(409, "ATTEMPT_TIME_EXPIRED", "Time is up for this attempt. Your last saved answers were submitted.");
     if (Date.now() > a.deadline + GRACE_MS) { expireIfLate(a); return fail(409, "ATTEMPT_TIME_EXPIRED", "Time is up for this attempt."); }
     const next = readAnswers(a, await request.json().catch(() => null));
@@ -478,6 +501,7 @@ export const testsHandlers = [
     const a = ownAttempt(me, params.id);
     if (a instanceof Response) return a;
     if (mockFailing("submit")) return serverError();
+    if (batchOfAttempt(a).status === "CLOSED") return batchClosed();
     if (a.status === "AUTO_SUBMITTED") return fail(409, "ATTEMPT_TIME_EXPIRED", "Time was up, so your last saved answers were submitted.");
     if (a.status === "SUBMITTED") return fail(409, "ATTEMPT_ALREADY_SUBMITTED", "This attempt was already submitted.");
     const next = readAnswers(a, await request.json().catch(() => null));

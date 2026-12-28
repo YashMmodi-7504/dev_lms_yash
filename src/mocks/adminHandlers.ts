@@ -2,7 +2,7 @@ import { delay, http, HttpResponse, type PathParams } from "msw";
 import type { Batch, Course, CourseModule, Institution, Program } from "@/types/admin";
 import type { EmailStatus, Gender, ImportRow, User } from "@/types/users";
 import type { Role } from "@/types/auth";
-import { deactivatedEmails, mockFailing } from "./sharedState";
+import { batchClosures, deactivatedEmails, mockFailing } from "./sharedState";
 
 /**
  * In-browser fake API for Epic 2 (ELAM-2): programs (ELAM-90), institutions (ELAM-9),
@@ -39,6 +39,7 @@ import { deactivatedEmails, mockFailing } from "./sharedState";
  * | Course "Digital Skills Starter" (Epic 3)           | Published| S4F-2026-003                              | Video, working PDF, broken PDF, plain link,     |
  * |                                                    |          |                                           | several materials, a module with no material    |
  * | Course "Course Under Review" (Epic 3)              | Draft    | AICTE-2025-004                            | Course unpublished after batch creation         |
+ * | Course "Skills4Future Advanced Course" (demo fix)  | Published| S4FA-2026-001, S4FA-2026-002              | Course delete blocked                           |
  * Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive), plus the trainers in the user seed below.
  * Batch S4F-2026-002 has 0 students, so it can be deleted; the others have students.
  * Every batch has a real enrolment set (see `enrolled`), and student_count is always that set's size.
@@ -136,6 +137,13 @@ const courses: MockCourse[] = [
   // Edge case: "course unpublished after batch creation". AICTE-2025-004 was created while this course was
   // published; it has since gone back to draft, so its students see "This course isn't published yet".
   { id: 6, title: "Course Under Review", description: "Being revised by the content team.", is_published: false, modules: [] },
+  // Demo fixes: the S4F Advanced batches (S4FA-2026-001/002) teach their own course, not the Foundation one.
+  { id: 7, title: "Skills4Future Advanced Course", description: "Energy audits, renewable systems and a capstone project, delivered over 20 weeks.", is_published: true, modules: [
+    { id: 71, title: "Advanced orientation", sequence_order: 1, material_type: "VIDEO_LINK", material_url: "https://www.youtube.com/watch?v=s4fa-welcome" },
+    { id: 72, title: "Energy audit methods", sequence_order: 2, material_type: "PDF", material_url: "/files/energy-audit-methods.pdf", file_name: "energy-audit-methods.pdf", file_size: 1_920_000 },
+    { id: 73, title: "Renewable system design", sequence_order: 3, material_type: "PDF", material_url: "/files/renewable-system-design.pdf", file_name: "renewable-system-design.pdf", file_size: 2_640_000 },
+    { id: 74, title: "Advanced capstone guide", sequence_order: 4, material_type: "PDF", material_url: "/files/advanced-capstone-guide.pdf", file_name: "advanced-capstone-guide.pdf", file_size: 905_000 },
+  ] },
 ];
 
 /**
@@ -211,7 +219,7 @@ const enrolled = new Map<string, Set<number>>([
   ["108", new Set([3, ...range(125, 138)])], // 15 — certificate PDFs still generating (Priya: ELIGIBLE)
   ["109", new Set([3, ...range(130, 144)])], // 16 — certificates issued (Priya: ISSUED)
   // Trainer Solo permission: Meera Iyer's BOTH batch with Solo still off (Priya isn't in it).
-  ["110", new Set(range(120, 128))], // 8
+  ["110", new Set(range(120, 127))], // 8 (was range 120–128 = 9 by mistake)
 ]);
 const enrolledIn = (batchId: unknown) => {
   const key = String(batchId);
@@ -230,7 +238,8 @@ function sendInvite(u: MockUser, failWhen: (email: string) => boolean) {
 }
 
 const batches: MockBatch[] = [
-  { id: 101, batch_code: "S4F-2026-001", program_id: 1, institution_id: 1, course_id: 1, trainer_id: 2, start_date: "2026-01-12", end_date: "2026-04-30", status: "ACTIVE", student_count: 42, certificates_generating: false },
+  // Demo fixes: runs 12 Oct 2026 – 30 Apr 2027, so its open tests, sessions and project deadline sit inside its dates.
+  { id: 101, batch_code: "S4F-2026-001", program_id: 1, institution_id: 1, course_id: 1, trainer_id: 2, start_date: "2026-10-12", end_date: "2027-04-30", status: "ACTIVE", student_count: 42, certificates_generating: false },
   // Epic 3: moved to Ravi, and its course is the draft "Course Under Review" (see course 6).
   { id: 102, batch_code: "AICTE-2025-004", program_id: 3, institution_id: 2, course_id: 6, trainer_id: 2, start_date: "2025-07-01", end_date: "2025-10-31", status: "CLOSED", student_count: 35, certificates_generating: false },
   { id: 103, batch_code: "S4F-2025-007", program_id: 1, institution_id: 5, course_id: 1, trainer_id: 10, start_date: "2025-08-04", end_date: "2025-11-28", status: "CLOSED", student_count: 30, certificates_generating: true },
@@ -239,15 +248,22 @@ const batches: MockBatch[] = [
   // Epic 3: Ravi's second active batch; no attendance sessions and an empty question bank.
   { id: 106, batch_code: "S4F-2026-003", program_id: 1, institution_id: 1, course_id: 5, trainer_id: 2, start_date: "2026-09-07", end_date: "2027-01-29", status: "ACTIVE", student_count: 12, certificates_generating: false },
   // Epic 4: Ravi's batch on S4F Advanced (project mode BOTH, max team size 3), so a student can choose solo or a team.
-  { id: 107, batch_code: "S4FA-2026-001", program_id: 2, institution_id: 1, course_id: 1, trainer_id: 2, start_date: "2026-11-02", end_date: "2027-03-31", status: "ACTIVE", student_count: 15, certificates_generating: false },
+  { id: 107, batch_code: "S4FA-2026-001", program_id: 2, institution_id: 1, course_id: 7, trainer_id: 2, start_date: "2026-11-02", end_date: "2027-03-31", status: "ACTIVE", student_count: 15, certificates_generating: false },
   // Epic 5: past batches with Arjun Patel (inactive now) at KIT, for the certificate statuses (see certificatesHandlers.ts).
   { id: 108, batch_code: "S4F-2025-008", program_id: 1, institution_id: 5, course_id: 1, trainer_id: 11, start_date: "2025-09-01", end_date: "2025-12-19", status: "CLOSED", student_count: 15, certificates_generating: true, closed_at: "2025-12-22T10:00:00.000Z" },
   { id: 109, batch_code: "S4F-2025-009", program_id: 1, institution_id: 5, course_id: 1, trainer_id: 11, start_date: "2025-10-06", end_date: "2026-01-30", status: "CLOSED", student_count: 16, certificates_generating: false, closed_at: "2026-02-02T10:00:00.000Z" },
   // Trainer Solo permission: a second BOTH batch (S4F Advanced) taught by Meera Iyer, Solo not allowed yet (projectsHandlers.ts).
-  { id: 110, batch_code: "S4FA-2026-002", program_id: 2, institution_id: 1, course_id: 1, trainer_id: 10, start_date: "2026-12-01", end_date: "2027-04-30", status: "ACTIVE", student_count: 8, certificates_generating: false },
+  { id: 110, batch_code: "S4FA-2026-002", program_id: 2, institution_id: 1, course_id: 7, trainer_id: 10, start_date: "2026-12-01", end_date: "2027-04-30", status: "ACTIVE", student_count: 8, certificates_generating: false },
 ];
 // student_count is derived from the enrolment sets, never typed in by hand.
 for (const b of batches) b.student_count = enrolledIn(b.id).size;
+/** Batches that were already closed in the seed (their missing figures come from fixed records in certificatesHandlers.ts). */
+export const SEED_CLOSED_BATCH_IDS = new Set(batches.filter((b) => b.status === "CLOSED").map((b) => String(b.id)));
+// Batches closed earlier in this tab stay closed after a reload (sharedState.batchClosures).
+for (const [id, c] of Object.entries(batchClosures.all())) {
+  const b = batches.find((x) => String(x.id) === id);
+  if (b) { b.status = "CLOSED"; b.closed_at = c.closed_at; }
+}
 
 let nextId = 1000;
 const newId = () => ++nextId;
@@ -298,6 +314,10 @@ export function closeFields(b: MockBatch) {
   const started = b.start_date <= today();
   return {
     can_close: b.status === "ACTIVE" && started,
+    // Assumed (BATCH_CLOSED rule): a closed batch can't be edited or deleted. Delete is still refused for an active
+    // batch with students (409 BATCH_HAS_RECORDS) — that needs the records check, so it isn't decided here.
+    can_edit: b.status === "ACTIVE",
+    can_delete: b.status === "ACTIVE",
     close_blocked_reason: b.status !== "ACTIVE" ? "This batch is already closed." : started ? null : "This batch hasn't started yet, so it can't be closed.",
     closed_at: b.status === "CLOSED" ? b.closed_at ?? `${b.end_date}T18:00:00.000Z` : null,
   };
@@ -748,6 +768,7 @@ export const adminHandlers = [
     http[method](method === "post" ? "*/api/batches" : "*/api/batches/:id", admin(async ({ request, params }) => {
       const existing = method === "put" ? byId(batches, params.id) : undefined;
       if (method === "put" && !existing) return notFound("batch");
+      if (existing?.status === "CLOSED") return fail(409, "BATCH_CLOSED", "This batch is closed, so it can't be changed.");
       const body = (await request.json()) as Record<string, string>;
       const program = byId(programs, body.program_id);
       const institution = byId(institutions, body.institution_id);
@@ -774,6 +795,7 @@ export const adminHandlers = [
   http.delete("*/api/batches/:id", admin(({ params }) => {
     const b = byId(batches, params.id);
     if (!b) return notFound("batch");
+    if (b.status === "CLOSED") return fail(409, "BATCH_CLOSED", "This batch is closed, so it can't be deleted.");
     if (b.student_count > 0) return fail(409, "BATCH_HAS_RECORDS", `This batch has ${b.student_count} students and their records, so it can't be deleted.`);
     batches.splice(batches.indexOf(b), 1);
     return ok(null);

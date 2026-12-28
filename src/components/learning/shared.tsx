@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { AlertCircle, Lock, RotateCw, SearchX, type LucideIcon } from "lucide-react";
 import type { ApiError } from "@/api/client";
 import type { BatchStatus } from "@/types/admin";
+import { isEndedNotClosed } from "@/lib/catalog";
 import type { Eligibility } from "@/types/learning";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,15 +14,16 @@ import { cn } from "@/lib/utils";
 /** Shared Epic 3 pieces used by the trainer and student screens. */
 
 // ---------- ELAM-201: reusable summary card ----------
-export function SummaryCard({ label, value, icon: Icon, hint }: { label: string; value: number | string | null | undefined; icon?: LucideIcon; hint?: string }) {
+export function SummaryCard({ label, value, icon: Icon, hint, help, testId }: { label: string; value: number | string | null | undefined; icon?: LucideIcon; hint?: string; help?: string; testId?: string }) {
   return (
-    <Card className="p-4" data-testid={`summary-${label.toLowerCase().replace(/\s+/g, "-")}`}>
+    <Card className="p-4" data-testid={testId ?? `summary-${label.toLowerCase().replace(/\s+/g, "-")}`}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
         {Icon && <Icon className="size-4 text-muted-foreground" aria-hidden="true" />}
       </div>
       {/* A zero is shown as 0; only a missing value shows a dash. */}
       <p className="mt-1 text-2xl font-semibold tabular-nums">{value ?? "—"}</p>
+      {help && <p className="text-xs text-muted-foreground" data-testid="card-help">{help}</p>}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </Card>
   );
@@ -78,8 +80,23 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
   );
 }
 
-export const BatchStatusPill = ({ status }: { status: BatchStatus }) =>
-  status === "ACTIVE" ? <Badge variant="success">Active</Badge> : <Badge variant="muted">Closed</Badge>;
+/**
+ * The server's batch status. With `endDate`, an ACTIVE batch whose end date (IST) has passed also gets the display hint
+ * "Ended — ready to close" (Bug 4) — the status itself is never changed in the browser. A server status ENDED (not sent
+ * today) is shown with the same words instead of the date check.
+ */
+export function BatchStatusPill({ status, endDate }: { status: BatchStatus; endDate?: string }) {
+  if (status === "CLOSED") return <Badge variant="muted">Closed</Badge>;
+  if (status === "ENDED") return <Badge variant="warning" data-testid="ended-badge">Ended — ready to close</Badge>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <Badge variant="success">Active</Badge>
+      {endDate && isEndedNotClosed({ status, end_date: endDate }) && (
+        <Badge variant="warning" title="The end date has passed. A Super Admin can close this batch." data-testid="ended-badge">Ended — ready to close</Badge>
+      )}
+    </span>
+  );
+}
 
 // ---------- ELAM-235: eligibility badge (server value only) ----------
 const ELIGIBILITY: Record<Eligibility, { label: string; variant: "success" | "destructive" | "muted" }> = {

@@ -43,10 +43,12 @@ export const testKeys = {
  * Eligibility, scores and time are never worked out here.
  *   attempt in progress → Ongoing · a submitted attempt → Completed · otherwise SCHEDULED → Upcoming,
  *   OPEN → Available, CLOSED → Closed (closed and never attempted).
+ * A closed batch (the server's batch.status) can't take tests any more: anything not yet submitted shows Closed.
  */
-export function studentLabel(info: Pick<AttemptStatusInfo, "test_status" | "attempt_status">): StudentTestStatus {
-  if (info.attempt_status === "IN_PROGRESS") return "ONGOING";
+export function studentLabel(info: Pick<AttemptStatusInfo, "test_status" | "attempt_status"> & { batch?: { status?: string } }): StudentTestStatus {
   if (info.attempt_status === "SUBMITTED") return "COMPLETED";
+  if (info.batch?.status === "CLOSED") return "CLOSED";
+  if (info.attempt_status === "IN_PROGRESS") return "ONGOING";
   if (info.test_status === "SCHEDULED") return "UPCOMING";
   if (info.test_status === "OPEN") return "AVAILABLE";
   return "CLOSED";
@@ -80,6 +82,12 @@ export function useStartTest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (testId: EntityId) => api.post<Attempt>(`/tests/${testId}/start`),
+    // A refusal can mean the test or its batch changed (e.g. 409 BATCH_CLOSED): refetch so the page shows the new state.
+    onError: (_e, testId) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: testKeys.studentTests }),
+        qc.invalidateQueries({ queryKey: testKeys.studentTest(testId) }),
+      ]),
     onSuccess: (attempt, testId) => {
       qc.setQueryData(testKeys.attempt(attempt.attempt_id), attempt);
       return Promise.all([

@@ -5,8 +5,8 @@ import { mockFailing } from "./sharedState";
 /**
  * In-browser fake API for Epic 4 (ELAM-4, capstone project). Frontend testing only — not backend code.
  * Built on the admin seed (same programs, batches, students and enrolments). Like the tests mock, state is kept in
- * sessionStorage (`edunet.mock.projects.v2`), so a refresh — or logging out and in as another role in the same tab —
- * keeps it. To start over: sessionStorage.removeItem("edunet.mock.projects.v2") and reload.
+ * sessionStorage (`edunet.mock.projects.v3`), so a refresh — or logging out and in as another role in the same tab —
+ * keeps it. To start over: sessionStorage.removeItem("edunet.mock.projects.v3") and reload.
  *
  * Trainer Solo permission (API_CONTRACT §2.16): each batch has `allow_solo` (default false). Students may register
  * Solo only when solo_allowed = mode == SOLO || (mode == BOTH && allow_solo) — computed here, never in the UI.
@@ -22,7 +22,7 @@ import { mockFailing } from "./sharedState";
  *   S4FA-2026-002) → BOTH, max 3; AICTE Green Skills (AICTE-2025-004, closed) → SOLO.
  *
  * Configuration (PATCH /batches/:id/project-config; the saved values ride on GET /trainer/batches and GET /student/enrollments):
- *   S4F-2026-001 configured (deadline 20 Apr 2026, already passed); S4F-2026-003 NOT configured; S4FA-2026-001 configured
+ *   S4F-2026-001 configured (deadline 20 Dec 2026, already passed); S4F-2026-003 NOT configured; S4FA-2026-001 configured
  *   (deadline 15 Mar 2027); AICTE-2025-004 configured (closed batch → read-only, 409 BATCH_CLOSED).
  *   Required fields → 400 VALIDATION_ERROR (details.fields); deadline outside the batch dates → 400 DEADLINE_OUT_OF_RANGE.
  *
@@ -77,7 +77,7 @@ interface State {
   nextId: number;
 }
 
-const STORE = "edunet.mock.projects.v2";
+const STORE = "edunet.mock.projects.v3"; // v3: S4F-2026-001 moved to 12 Oct 2026 – 30 Apr 2027 (demo fixes)
 const MAX_BYTES = 20 * 1024 * 1024;
 const EXTENSIONS = ["pdf", "ppt", "ipynb", "py", "zip"];
 const REPO = /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]+\/?$/;
@@ -91,7 +91,7 @@ function initial(): State {
       "101": {
         title: "Smart waste segregation prototype",
         brief: "Design and build a low-cost prototype that sorts dry and wet waste at source for your campus.\n\nDeliver a short report (problem, design, bill of materials, test results) and a 5-minute demo video link inside the report.",
-        deadline: "2026-04-20T12:30:00.000Z",
+        deadline: "2026-12-20T12:30:00.000Z", // inside the batch (12 Oct 2026 – 30 Apr 2027), already passed
       },
       "107": {
         title: "Renewable energy dashboard",
@@ -124,8 +124,8 @@ function initial(): State {
       { batch_id: 102, student_id: 3 },
     ],
     subs: [
-      { id: 701, batch_id: 101, team_id: 501, versions: [v(801, 1, "2026-04-15T09:20:00.000Z", 100, "NEEDS_CHANGES", { file_name: "waste-segregation-report.pdf", file_size: 2_310_000, score: 55, feedback: "Good prototype. Add the sensor wiring diagram and your test results for wet waste, then resubmit.", reviewed_at: "2026-04-17T06:00:00.000Z" })] },
-      { id: 702, batch_id: 101, team_id: 502, versions: [v(802, 1, "2026-04-12T11:00:00.000Z", 102, "APPROVED", { repo_url: "https://github.com/rohan-patil/waste-sorter", score: 82, feedback: "Clear design and a working demo.", reviewed_at: "2026-04-14T05:30:00.000Z" })] },
+      { id: 701, batch_id: 101, team_id: 501, versions: [v(801, 1, "2026-12-15T09:20:00.000Z", 100, "NEEDS_CHANGES", { file_name: "waste-segregation-report.pdf", file_size: 2_310_000, score: 55, feedback: "Good prototype. Add the sensor wiring diagram and your test results for wet waste, then resubmit.", reviewed_at: "2026-12-17T06:00:00.000Z" })] },
+      { id: 702, batch_id: 101, team_id: 502, versions: [v(802, 1, "2026-12-12T11:00:00.000Z", 102, "APPROVED", { repo_url: "https://github.com/rohan-patil/waste-sorter", score: 82, feedback: "Clear design and a working demo.", reviewed_at: "2026-12-14T05:30:00.000Z" })] },
       { id: 711, batch_id: 107, team_id: 511, versions: [v(811, 1, "2026-12-22T10:15:00.000Z", 111, "SUBMITTED", { repo_url: "https://github.com/edunet-demo/energy-dashboard" })] },
       { id: 712, batch_id: 107, student_id: 114, versions: [v(812, 1, "2026-12-20T08:40:00.000Z", 114, "UNDER_REVIEW", { file_name: "solar-forecast.ipynb", file_size: 845_000 })] },
       { id: 713, batch_id: 107, team_id: 512, versions: [v(813, 1, "2026-12-15T13:05:00.000Z", 115, "NEEDS_CHANGES", { file_name: "energy-audit.ppt", file_size: 6_400_000, score: 48, feedback: "The forecast section is missing. Add the one-week forecast and explain your data source.", reviewed_at: "2026-12-18T07:00:00.000Z" })] },
@@ -544,6 +544,7 @@ export const projectsHandlers = [
     if (!s) return notFound("submission");
     const b = trainerBatch(me, s.batch_id);
     if (b instanceof Response) return b;
+    if (b.status === "CLOSED") return fail(409, "BATCH_CLOSED", "This batch is closed, so reviews can't be changed.");
     const last = latest(s);
     const body = (await request.json().catch(() => ({}))) as { score?: unknown; feedback?: unknown; status?: unknown; version?: unknown };
     if (body.version !== undefined && Number(body.version) !== last.version) {

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { BatchCreatorModal } from "./BatchCreatorModal";
-import { BatchStatusBadge, deleteBatchCopy } from "./BatchListPage";
+import { BatchStatusBadge, canDeleteBatch, canEditBatch, CLOSED_BATCH_REASON, deleteBatchCopy } from "./BatchListPage";
 import { StudentCsvUploader } from "./StudentCsvUploader";
 import { CloseBatchDialog } from "@/components/certification/CloseBatchDialog";
 import { EligibilityPanel } from "@/components/certification/EligibilityPanel";
@@ -48,21 +48,29 @@ export function BatchDetailPage() {
     ["Trainer", batch.trainer_name],
     ["Start date", formatDate(batch.start_date)],
     ["End date", formatDate(batch.end_date)],
-    ["Students", batch.student_count],
-    ...(batch.status === "CLOSED" && batch.closed_at ? [["Closed on", formatDate(batch.closed_at.slice(0, 10))] as [string, ReactNode]] : []),
+    ["Enrolled", batch.student_count],
+    // closed_at is a timestamp: formatDate shows its date in IST (a close at 01:30 IST on 28 Dec shows 28 Dec).
+    ...(batch.status === "CLOSED" && batch.closed_at ? [["Closed on", formatDate(batch.closed_at)] as [string, ReactNode]] : []),
   ];
-  const isActive = batch.status === "ACTIVE";
+  const isActive = batch.status !== "CLOSED";
+  const editable = canEditBatch(batch);
+  const deletable = canDeleteBatch(batch);
   const closeBlocked = isActive && batch.can_close === false;
 
   return (
     <div>
       <PageHeader
         title={<span className="font-mono">{batch.batch_code}</span>}
-        meta={<BatchStatusBadge status={batch.status} />}
+        meta={<BatchStatusBadge batch={batch} />}
         actions={
           <>
-            <Button variant="outline" onClick={() => setEditOpen(true)}><Pencil aria-hidden="true" /> Edit</Button>
-            <Button variant="outline" onClick={() => setDeleteOpen(true)}><Trash2 aria-hidden="true" /> Delete</Button>
+            {/* Closed batches: Edit is disabled with the reason (the span carries the tooltip); Delete isn't offered. */}
+            <span title={editable ? undefined : CLOSED_BATCH_REASON}>
+              <Button variant="outline" onClick={() => setEditOpen(true)} disabled={!editable} aria-describedby={editable ? undefined : "batch-locked-reason"} data-testid="edit-batch">
+                <Pencil aria-hidden="true" /> Edit
+              </Button>
+            </span>
+            {deletable && <Button variant="outline" onClick={() => setDeleteOpen(true)} data-testid="delete-batch"><Trash2 aria-hidden="true" /> Delete</Button>}
             {isActive && (
               // Hidden for closed batches; disabled with the server's reason when it can't be closed yet.
               <span title={closeBlocked ? batch.close_blocked_reason ?? "This batch can't be closed yet." : undefined}>
@@ -91,6 +99,11 @@ export function BatchDetailPage() {
             ))}
           </dl>
         </CardContent>
+        {!editable && (
+          <p id="batch-locked-reason" className="border-t px-6 py-3 text-sm text-muted-foreground" data-testid="batch-locked-reason">
+            {CLOSED_BATCH_REASON}: its details, students and records are kept as they were when it closed.
+          </p>
+        )}
         {closeBlocked && (
           <p id="close-blocked-reason" className="border-t px-6 py-3 text-sm text-muted-foreground" data-testid="close-blocked-reason">
             {batch.close_blocked_reason ?? "This batch can't be closed yet."}
@@ -103,7 +116,7 @@ export function BatchDetailPage() {
       <StudentCsvUploader key={String(batch.id)} batch={batch} />
 
       {isActive && <CloseBatchDialog batch={batch} open={closeOpen} onOpenChange={setCloseOpen} />}
-      <BatchCreatorModal open={editOpen} onOpenChange={setEditOpen} batch={batch} />
+      {editable && <BatchCreatorModal open={editOpen} onOpenChange={setEditOpen} batch={batch} />}
       {deleteOpen && (
         <ConfirmActionDialog
           open

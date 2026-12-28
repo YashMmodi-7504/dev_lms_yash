@@ -107,7 +107,9 @@ export function BatchCreatorModal({ open, onOpenChange, batch }: { open: boolean
       onOpenChange(false);
     } catch (e) {
       const err = e as ApiError;
-      if (err.code === ErrorCode.ENTITY_ARCHIVED_FOR_NEW_BATCH) {
+      if (err.code === ErrorCode.BATCH_CLOSED) {
+        setServerError({ title: "This batch is closed", message: "Closed batches can't be changed. Their details are kept as they were when the batch closed." });
+      } else if (err.code === ErrorCode.ENTITY_ARCHIVED_FOR_NEW_BATCH) {
         setServerError({ title: "That program or institution was archived", message: "Archived programs and institutions can't be used for batches. Pick an active one, or reactivate it first." });
       } else setServerError({ message: err.message });
     }
