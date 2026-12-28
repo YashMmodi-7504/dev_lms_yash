@@ -39,3 +39,6 @@ screenshots
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Browser test output (screenshots, logs, downloads)
+tests/e2e/output/
