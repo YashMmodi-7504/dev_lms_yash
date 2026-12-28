@@ -47,6 +47,10 @@ Other commands:
 | `npm run typecheck` | Type-checks every project (`tsc -b`) |
 | `npx tsc -p tsconfig.app.json --noEmit` | Type-checks only the app code in `src/`. The root `tsconfig.json` has no files of its own, so a bare `npx tsc` checks nothing. |
 
+## Browser tests
+
+Playwright scripts that drive the app against the mock API live in [`tests/e2e/`](tests/e2e/README.md). Start the dev server in mock mode (the exact command is in that README), then run `npm run test:e2e`.
+
 ## Environment variables
 
 Copy `.env.example` to `.env`. Never commit `.env`.
@@ -138,14 +142,15 @@ Defined in `src/mocks/adminHandlers.ts`.
 | Course **Digital Safety Essentials** (draft) | Reorder modules (drag or arrows) | The save fails because "Safe browsing checklist" was already removed on the server; the list rolls back to the saved order and an error toast explains why |
 | Course **Digital Skills Starter** (published, Epic 3) | Open it as Priya on S4F-2026-003 | Every material case: YouTube video, a working PDF, a broken PDF, a plain link, a module with two materials (PDF + Vimeo), a module with no material |
 | Course **Course Under Review** (draft, Epic 3) | Open AICTE-2025-004 as Priya | Edge case "course unpublished after batch creation": the student sees "This course isn't published yet" |
-| Batch **S4F-2026-002** | Delete | Allowed (0 students) |
+| Batches **S4F-2026-002**, **FDP-2026-001** | Delete | Allowed (0 students) |
 | Batches **S4F-2026-001**, **S4F-2026-003**, **S4FA-2026-001**, **S4FA-2026-002** | Delete | Refused: they have students and records (409 `BATCH_HAS_RECORDS`) |
 | Batches **AICTE-2025-004**, **S4F-2025-007**, **S4F-2025-008**, **S4F-2025-009**, **FDP-2024-001** (closed) | Delete | Not offered; the API answers 409 `BATCH_CLOSED` |
-| Batch **FDP-2024-001** | Edit | Disabled: the batch is closed ("Closed batches can't be changed"). Its picks are an archived program and institution, an unpublished course and an inactive trainer; the edit form still labels such picks on any batch that can be edited |
+| Batch **FDP-2024-001** | Edit | Disabled: the batch is closed ("Closed batches can't be changed") |
+| Batch **FDP-2026-001** (active, 0 students; legacy data) | Edit | Its current picks show as "(archived)" program and institution, "(unpublished)" course and "(inactive)" trainer, and it still saves |
 
 Trainers: Ravi Trainer and Meera Iyer (active), Arjun Patel (inactive), plus the trainers in the user directory below.
 
-Every batch has a real list of enrolled students, and its student count is always the size of that list: S4F-2026-001 42, AICTE-2025-004 35, S4F-2025-007 30, FDP-2024-001 25, S4F-2026-002 0, S4F-2026-003 12, S4FA-2026-001 15, S4F-2025-008 15, S4F-2025-009 16, S4FA-2026-002 8. For Epic 3, **AICTE-2025-004 now belongs to Ravi Trainer and uses "Course Under Review"**, and the new batch **S4F-2026-003** (Skills4Future Foundation, GECN Nagpur, "Digital Skills Starter", Ravi) was added. For Epic 4, **S4FA-2026-001** (Skills4Future Advanced, GECN Nagpur, Ravi, 2 Nov 2026 – 31 Mar 2027; Priya + 14 batchmates; course "Skills4Future Advanced Course" since the demo fixes) was added, and Skills4Future Foundation's **max team size changed from 4 to 3**. For Epic 5, two closed batches were added at KIT Kolhapur with Arjun Patel (Skills4Future Foundation): **S4F-2025-008** (1 Sep – 19 Dec 2025, certificate PDFs still generating) and **S4F-2025-009** (6 Oct 2025 – 30 Jan 2026, certificates issued), and **Priya was added to FDP-2024-001** in place of one seed student (so its count stays 25). Priya is in both new batches.
+Every batch has a real list of enrolled students, and its student count is always the size of that list: S4F-2026-001 42, AICTE-2025-004 35, S4F-2025-007 30, FDP-2024-001 25, S4F-2026-002 0, S4F-2026-003 12, S4FA-2026-001 15, S4F-2025-008 15, S4F-2025-009 16, S4FA-2026-002 8, FDP-2026-001 0. For Epic 3, **AICTE-2025-004 now belongs to Ravi Trainer and uses "Course Under Review"**, and the new batch **S4F-2026-003** (Skills4Future Foundation, GECN Nagpur, "Digital Skills Starter", Ravi) was added. For Epic 4, **S4FA-2026-001** (Skills4Future Advanced, GECN Nagpur, Ravi, 2 Nov 2026 – 31 Mar 2027; Priya + 14 batchmates; course "Skills4Future Advanced Course" since the demo fixes) was added, and Skills4Future Foundation's **max team size changed from 4 to 3**. For Epic 5, two closed batches were added at KIT Kolhapur with Arjun Patel (Skills4Future Foundation): **S4F-2025-008** (1 Sep – 19 Dec 2025, certificate PDFs still generating) and **S4F-2025-009** (6 Oct 2025 – 30 Jan 2026, certificates issued), and **Priya was added to FDP-2024-001** in place of one seed student (so its count stays 25). Priya is in both new batches.
 
 ### User directory seed (`/admin/users`)
 
@@ -243,13 +248,13 @@ Defined in `src/mocks/reportsHandlers.ts`, built from the same seed as the other
 | Number | Mock value | Where else you see it |
 |---|---|---|
 | Total programs | 5 (active and archived) | Programs page, status "All" |
-| Total batches | 10 (S4FA-2026-001 added for Epic 4; S4F-2025-008 and S4F-2025-009 for Epic 5; S4FA-2026-002 for the Solo permission) | Batches page |
+| Total batches | 11 (S4FA-2026-001 added for Epic 4; S4F-2025-008 and S4F-2025-009 for Epic 5; S4FA-2026-002 for the Solo permission; FDP-2026-001 for the edit-form check) | Batches page |
 | Students (unique) | 49 distinct students (each counted once) | Users page with role Student |
 | Attendance per batch | the trainer attendance summary average (S4F-2026-001 → 77.9%); "—" when nobody has been marked | Trainer → Attendance summary |
 | Enrolled per batch | the batch's student count (enrolments; they add up to 198) | Batches page |
 | Failed invites | 7 | Users page, invite status Failed |
 
-**Completion and certification (Epic 5)** now come from the certificates mock (`certificatesHandlers.ts`), so they agree with the eligibility panel and the student certificates: **course completion** = students whose course is complete ÷ enrolled; **certification rate** = issued certificates ÷ evaluated students in closed batches ("—" for active batches; revoked and still-generating certificates don't count). With no filter: 10 batches, 49 students, attendance 75.3%, completion 67.7%, certification 26.4% (19.6% after closing S4F-2026-001). The real definitions are open questions for the backend (contract question 92). Percentages are shown exactly as sent.
+**Completion and certification (Epic 5)** now come from the certificates mock (`certificatesHandlers.ts`), so they agree with the eligibility panel and the student certificates: **course completion** = students whose course is complete ÷ enrolled; **certification rate** = issued certificates ÷ evaluated students in closed batches ("—" for active batches; revoked and still-generating certificates don't count). With no filter: 11 batches, 49 students, attendance 75.3%, completion 67.7%, certification 26.4% (19.6% after closing S4F-2026-001). The real definitions are open questions for the backend (contract question 92). Percentages are shown exactly as sent.
 
 Try the filters: *Skills4Future — Foundation Course* → 6 batches; *Government College of Engineering, Nagpur* → 5; Foundation + *KIT's College of Engineering, Kolhapur* → 3; *Skills4Future — Advanced Course* + Kolhapur → "No data for this filter". **Export CSV** (Epic 5 check, ELAM-439) sends the applied filters and saves the file under the server's `Content-Disposition` name (mock: `edunet-report-<yyyy-mm-dd>[-<program>][-<institution code>].csv`); the CSV starts with the six metrics (same numbers as the cards), then the per-batch rows.
 

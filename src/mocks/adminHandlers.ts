@@ -51,6 +51,8 @@ import { batchClosures, deactivatedEmails, mockFailing } from "./sharedState";
  * can_close / close_blocked_reason / closed_at (assumed); POST /api/admin/batches/:id/close is in certificatesHandlers.ts.
  * Trainer Solo permission: S4FA-2026-002 (Meera Iyer, S4F Advanced = BOTH, 8 students, not Priya) has Solo turned off,
  * while S4FA-2026-001 has it on (see projectsHandlers.ts).
+ * Batch FDP-2026-001 (active, no students) has the same retired picks as FDP-2024-001, so the edit form's "(archived)" /
+ * "(unpublished)" / "(inactive)" labels can be seen on a batch that can still be edited (closed batches can't).
  * Batch FDP-2024-001 uses an archived program and institution, an unpublished course and an inactive
  * trainer, so its edit form shows each current pick marked "(archived)", "(unpublished)" or "(inactive)".
  *
@@ -254,6 +256,10 @@ const batches: MockBatch[] = [
   { id: 109, batch_code: "S4F-2025-009", program_id: 1, institution_id: 5, course_id: 1, trainer_id: 11, start_date: "2025-10-06", end_date: "2026-01-30", status: "CLOSED", student_count: 16, certificates_generating: false, closed_at: "2026-02-02T10:00:00.000Z" },
   // Trainer Solo permission: a second BOTH batch (S4F Advanced) taught by Meera Iyer, Solo not allowed yet (projectsHandlers.ts).
   { id: 110, batch_code: "S4FA-2026-002", program_id: 2, institution_id: 1, course_id: 7, trainer_id: 10, start_date: "2026-12-01", end_date: "2027-04-30", status: "ACTIVE", student_count: 8, certificates_generating: false },
+  // Edit-form edge case (legacy data): an ACTIVE batch, so it can still be edited, whose picks have all been retired since —
+  // archived program and institution, unpublished course, inactive trainer. The edit form must keep and label them.
+  // No students, so the reports' student and attendance figures don't change.
+  { id: 111, batch_code: "FDP-2026-001", program_id: 4, institution_id: 4, course_id: 2, trainer_id: 11, start_date: "2026-02-02", end_date: "2027-02-26", status: "ACTIVE", student_count: 0, certificates_generating: false },
 ];
 // student_count is derived from the enrolment sets, never typed in by hand.
 for (const b of batches) b.student_count = enrolledIn(b.id).size;
